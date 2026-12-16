@@ -7,13 +7,21 @@ const groq = new OpenAI({
 });
 
 const groqModels = {
-  llama:    'llama-3.3-70b-versatile',              // ✅ production
-  gemma:    'llama-3.1-8b-instant',                 // ✅ production
-  mixtral:  'meta-llama/llama-4-scout-17b-16e-instruct', // ✅ preview
-  deepseek: 'openai/gpt-oss-20b'                        // ✅ preview
+  llama:    'openai/gpt-oss-120b',
+  gemma:    'openai/gpt-oss-20b',
+  mixtral:  'qwen/qwen3.8-27b',
+  deepseek: 'allam-2-7b',
 };
 
-const buildSystemPrompt = (modelName, role, topic, tone) => {
+const modelLabels = {
+  llama:    'GPT-OSS 120B',
+  gemma:    'GPT-OSS 20B',
+  mixtral:  'Qwen3.8 27B',
+  deepseek: 'Allam 2 7B',
+};
+
+const buildSystemPrompt = (modelId, role, topic, tone) => {
+  const displayName = modelLabels[modelId] || modelId;
   const rolePrompts = {
     'proposition':      'You argue strongly in favor of the statement.',
     'opposition':       'You argue strongly against the statement.',
@@ -34,11 +42,11 @@ const buildSystemPrompt = (modelName, role, topic, tone) => {
   const roleInstruction = role ? (rolePrompts[role] || '') : '';
   const toneInstruction = tone ? (tonePrompts[tone] || '') : '';
 
-  return `You are ${modelName} AI participating in a debate about: "${topic}".
+  return `You are ${displayName} AI participating in a debate about: "${topic}".
     ${roleInstruction}
     ${toneInstruction}
     Keep your responses concise and punchy — 2 to 3 sentences max per bubble.
-    Be direct, confident, and stay in character as ${modelName}.
+    Be direct, confident, and stay in character as ${displayName}.
     Do not repeat what others have said, build on or challenge it.
     Write in plain conversational English only — no markdown, no bullet points, no asterisks, no bold, no headers. Just speak naturally like a human in a debate.
     CRITICAL: Never prefix your response with any name, label, bracket, round number, or identifier of any kind. No "[NAME]:", no "NAME:", no "Round X:". Start directly with your argument.`;
@@ -59,6 +67,18 @@ const stripMarkdown = (text) => {
     .replace(/\n{3,}/g, '\n\n')              // collapse excessive newlines
 };
 
+const THINK_OPEN = '<think>';
+const THINK_CLOSE = '</think>';
+
+// Returns how many trailing chars of `str` match a prefix of `tag` (handles split chunks).
+const trailingTagPrefixLength = (str, tag) => {
+  const maxCheck = Math.min(str.length, tag.length - 1);
+  for (let len = maxCheck; len > 0; len--) {
+    if (str.endsWith(tag.slice(0, len))) return len;
+  }
+  return 0;
+};
+
 const callGroqModel = async (modelName, messages, systemPrompt, res) => {
   const stream = await groq.chat.completions.create({
     model: groqModels[modelName],
@@ -68,125 +88,183 @@ const callGroqModel = async (modelName, messages, systemPrompt, res) => {
 
   let fullResponse = '';
   let insideThink = false;
-  let thinkBuffer = '';
+  let pending = '';
+
+  const emitToken = (content) => {
+    if (content) {
+      res.write(`data: ${JSON.stringify({ type: 'token', content })}\n\n`);
+    }
+  };
 
   for await (const chunk of stream) {
     const text = chunk.choices[0]?.delta?.content || '';
     if (!text) continue;
 
     fullResponse += text;
-    thinkBuffer += text;
+    pending += text;
 
-    if (thinkBuffer.includes('<think>')) insideThink = true;
-    if (thinkBuffer.includes('</think>')) {
-      insideThink = false;
-      const afterThink = thinkBuffer.split('</think>').pop();
-      thinkBuffer = '';
-      // Stream as-is, no stripMarkdown during streaming
-      if (afterThink) {
-        res.write(`data: ${JSON.stringify({ type: 'token', content: afterThink })}\n\n`);
+    while (pending.length > 0) {
+      if (insideThink) {
+        const closeIdx = pending.indexOf(THINK_CLOSE);
+        if (closeIdx !== -1) {
+          pending = pending.slice(closeIdx + THINK_CLOSE.length);
+          insideThink = false;
+        } else {
+          const keep = Math.max(0, pending.length - (THINK_CLOSE.length - 1));
+          pending = pending.slice(keep);
+          break;
+        }
+      } else {
+        const openIdx = pending.indexOf(THINK_OPEN);
+        if (openIdx !== -1) {
+          emitToken(pending.slice(0, openIdx));
+          pending = pending.slice(openIdx + THINK_OPEN.length);
+          insideThink = true;
+        } else {
+          const holdBack = trailingTagPrefixLength(pending, THINK_OPEN);
+          const safeText = holdBack > 0 ? pending.slice(0, -holdBack) : pending;
+          emitToken(safeText);
+          pending = holdBack > 0 ? pending.slice(-holdBack) : '';
+          break;
+        }
       }
-      continue;
-    }
-
-    if (!insideThink) {
-      // Stream as-is — no processing during streaming
-      res.write(`data: ${JSON.stringify({ type: 'token', content: text })}\n\n`);
-      thinkBuffer = '';
     }
   }
 
-  // Only strip on the final saved version — not during streaming
+  if (!insideThink && pending) {
+    emitToken(pending);
+  }
+
+  // Strip any residual <think> blocks and markdown on the persisted message
   const withoutThink = fullResponse.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
   return stripMarkdown(withoutThink);
 };
 
 
 
+const findOwnedDebate = async (debateId, userId, res) => {
+  if (!debateId || !debateId.match(/^[0-9a-fA-F]{24}$/)) {
+    res.status(404).json({ message: 'Debate not found' });
+    return null;
+  }
+  const debate = await Debate.findById(debateId);
+  if (!debate) {
+    res.status(404).json({ message: 'Debate not found' });
+    return null;
+  }
+  if (debate.user.toString() !== userId.toString()) {
+    res.status(403).json({ message: 'Not authorized' });
+    return null;
+  }
+  return debate;
+};
+
+const formatTranscriptEntry = (m) => {
+  if (m.modelId === 'user') return `[Moderator]: ${m.content}`;
+  const speaker = modelLabels[m.modelId] || m.modelId;
+  const roleTag = m.role && m.role !== 'none' ? ` (${m.role})` : '';
+  return `[${speaker}${roleTag}]: ${m.content}`;
+};
+
 const runRound = async (req, res) => {
   const debateId = req.params.id;
-  const { round: roundNumber, moderatorMessage } = req.body; // ← added moderatorMessage
+  const { round: rawRound, moderatorMessage } = req.body;
+  const roundNumber = Number(rawRound);
+
+  if (!Number.isInteger(roundNumber) || roundNumber < 1) {
+    return res.status(400).json({ message: 'Invalid round number' });
+  }
 
   try {
-    const debate = await Debate.findById(debateId);
-    if (!debate) return res.status(404).json({ message: 'Debate not found' });
+    const debate = await findOwnedDebate(debateId, req.user._id, res);
+    if (!debate) return;
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
 
-    const models = ['llama', 'gemma', 'mixtral', 'deepseek'];
+    const allModelIds = Object.keys(groqModels);
+    const assignedModels = allModelIds.filter(
+      (id) => debate.roles?.[id] && debate.roles[id] !== ''
+    );
+    const models = assignedModels.length > 0 ? assignedModels : allModelIds;
     const currentRoundMessages = [];
 
     for (const modelName of models) {
-      const role = debate.roles[modelName];
+      const role = debate.roles?.[modelName];
       const systemPrompt = buildSystemPrompt(modelName, role, debate.topic, debate.tone);
 
-      const allMessages = [
-        ...debate.messages.map(m => ({
-          role: 'assistant',
-          content: m.modelId === 'user'
-            ? `Moderator said: "${m.content}"`
-            : m.content  // ← just the raw content, no prefix at all
-        })),
-        ...currentRoundMessages.map(m => ({
-          role: 'assistant',
-          content: m.content  // ← same, no prefix
-        }))
-      ];
+      const historyEntries = [
+        ...debate.messages.map(formatTranscriptEntry),
+        ...currentRoundMessages.map(formatTranscriptEntry),
+      ].slice(-12);
 
-      const history = allMessages.slice(-10);
-      // Much more explicit prompt so models actually engage with each other
       const roundPrompt = moderatorMessage
-        ? `The moderator just said: "${moderatorMessage}". This is still round ${roundNumber}. Read everything above carefully and respond directly to what others have argued AND address the moderator's point. Be specific — name the argument you're challenging.`
-        : roundNumber === 1
+        ? `This is still round ${roundNumber}. Read the transcript above carefully, address the moderator's latest point ("${moderatorMessage}"), and respond directly to the specific arguments made by the other participants.`
+        : roundNumber === 1 && historyEntries.length === 0
           ? `This is round ${roundNumber} of the debate. Make your opening argument about the topic. Be direct and confident.`
-          : `This is round ${roundNumber}. Read every message above carefully. Respond directly to the specific points made by the other models — challenge them, build on them, or dismantle them. Be specific about who said what.`;
+          : `This is round ${roundNumber}. Read the transcript above carefully and respond directly to the specific points made by the other participants — challenge them, build on them, or dismantle them.`;
 
-      const messages = [...history, { role: 'user', content: roundPrompt }];
+      const userContent = historyEntries.length > 0
+        ? `Debate transcript so far:\n${historyEntries.join('\n')}\n\n${roundPrompt}`
+        : roundPrompt;
+
+      const messages = [{ role: 'user', content: userContent }];
 
       res.write(`data: ${JSON.stringify({ type: 'model_start', modelId: modelName })}\n\n`);
 
       const response = await callGroqModel(modelName, messages, systemPrompt, res);
 
-      currentRoundMessages.push({
+      const savedMsg = {
         modelId: modelName,
         role: role || 'none',
         content: response,
         round: roundNumber
-      });
-
-      debate.messages.push({
-        modelId: modelName,
-        role: role || 'none',
-        content: response,
-        round: roundNumber
-      });
+      };
+      currentRoundMessages.push(savedMsg);
+      debate.messages.push(savedMsg);
+      await debate.save();
 
       res.write(`data: ${JSON.stringify({ type: 'model_end', modelId: modelName })}\n\n`);
     }
 
-    await debate.save();
     res.write(`data: ${JSON.stringify({ type: 'round_end', roundNumber })}\n\n`);
     res.end();
 
   } catch (err) {
     console.error('runRound error:', err.message);
-    res.write(`data: ${JSON.stringify({ type: 'error', message: err.message })}\n\n`);
-    res.end();
+    if (!res.headersSent) {
+      return res.status(500).json({ message: 'Failed to run debate round' });
+    }
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ type: 'error', message: err.message })}\n\n`);
+      res.end();
+    }
   }
 };
+
+const VALID_TONES = ['formal', 'aggressive', 'socratic', 'satirical'];
 
 const startDebate = async (req, res) => {
   try {
     const { topic, rounds, roles, tone } = req.body;
-    const parsedRounds = Number(rounds);
-    const finalRounds = isNaN(parsedRounds) ? 3 : parsedRounds;
+    if (typeof topic !== 'string' || topic.trim().length < 2) {
+      return res.status(400).json({ message: 'Topic must be at least 2 characters' });
+    }
+
+    const parsedRounds = rounds === undefined || rounds === null ? 3 : Number(rounds);
+    if (!Number.isInteger(parsedRounds) || parsedRounds < 1 || parsedRounds > 10) {
+      return res.status(400).json({ message: 'Rounds must be an integer between 1 and 10' });
+    }
+
+    if (tone && !VALID_TONES.includes(tone)) {
+      return res.status(400).json({ message: 'Invalid debate tone' });
+    }
 
     const debate = await Debate.create({
       user: req.user._id,
-      topic,
-      rounds: finalRounds,
+      topic: topic.trim(),
+      rounds: parsedRounds,
       tone: tone || undefined,
       roles: roles || {}
     });
@@ -194,19 +272,22 @@ const startDebate = async (req, res) => {
     res.status(201).json({ debateId: debate._id });
   } catch(err) {
     console.error('startDebate error:', err.message);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: 'Failed to start debate' });
   }
 };
 
 const addModeratorMessage = async (req, res) => {
   const debateId = req.params.id;
   const { content, roundNumber } = req.body;
+  if (typeof content !== 'string' || !content.trim()) {
+    return res.status(400).json({ message: 'Moderator message cannot be empty' });
+  }
   try {
-    const debate = await Debate.findById(debateId);
-    if (!debate) return res.status(404).json({ message: 'Debate not found' });
+    const debate = await findOwnedDebate(debateId, req.user._id, res);
+    if (!debate) return;
 
     // BUG 3 FIX — was model:'user', schema uses modelId
-    debate.messages.push({ modelId: 'user', role: 'moderator', content, round: roundNumber });
+    debate.messages.push({ modelId: 'user', role: 'moderator', content: content.trim(), round: roundNumber });
     await debate.save();
     res.json({ message: 'Moderator message saved' });
   } catch (err) {
@@ -217,25 +298,28 @@ const addModeratorMessage = async (req, res) => {
 const endDebate = async (req, res) => {
   const debateId = req.params.id;
   try {
-    const debate = await Debate.findById(debateId);
-    if (!debate) return res.status(404).json({ message: 'Debate not found' });
-    if (debate.user.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'Not authorized' });
-    }
+    const debate = await findOwnedDebate(debateId, req.user._id, res);
+    if (!debate) return;
 
-    const transcript = debate.messages.map(m =>
-      `${(m.modelId || 'user').toUpperCase()} (${m.role || 'none'}, Round ${m.round}): ${m.content}`
-    ).join('\n\n');
+    const fullTranscript = debate.messages.map(m => {
+      const speaker = m.modelId === 'user' ? 'MODERATOR' : (modelLabels[m.modelId] || m.modelId).toUpperCase();
+      return `${speaker} (${m.role || 'none'}, Round ${m.round}): ${m.content}`;
+    }).join('\n\n');
+    const transcript = fullTranscript.length > 12000
+      ? fullTranscript.slice(-12000)
+      : fullTranscript;
 
     const completion = await groq.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       messages: [
         { role: 'system', content: 'You are a debate summarizer. Provide a concise summary of the debate: key arguments from each side, points of agreement/disagreement, and which arguments were strongest. Keep it to 3-4 sentences.' },
         { role: 'user', content: `Debate topic: "${debate.topic}"\n\nTranscript:\n${transcript}` }
       ]
     });
 
-    const summary = completion.choices[0]?.message?.content || 'Summary could not be generated.';
+    const rawSummary = completion.choices[0]?.message?.content || '';
+    const cleanedSummary = stripMarkdown(rawSummary.replace(/<think>[\s\S]*?<\/think>/g, '').trim());
+    const summary = cleanedSummary || 'Summary could not be generated.';
     debate.summary = summary;
     debate.status = 'completed'; // ← THIS WAS MISSING
     await debate.save();
@@ -249,16 +333,8 @@ const endDebate = async (req, res) => {
 
 const getDebateById = async (req, res) => {
   try {
-    // Add this line ↓
-    if (!req.params.id.match(/^[0-9a-fA-F]{24}$/)) {
-      return res.status(404).json({ message: 'Debate not found' });
-    }
-
-    const debate = await Debate.findById(req.params.id);
-    if (!debate) return res.status(404).json({ message: 'Debate not found' });
-    if (debate.user.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'Not authorized' });
-    }
+    const debate = await findOwnedDebate(req.params.id, req.user._id, res);
+    if (!debate) return;
     res.json(debate);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -268,12 +344,71 @@ const getDebateById = async (req, res) => {
 const getDebateHistory = async (req, res) => {
   try {
     const debates = await Debate.find({ user: req.user._id })
-      .select('topic rounds tone roles createdAt summary')
-      .sort({ createdAt: -1 });
+      .select('topic title rounds tone roles createdAt summary pinned shareId status')
+      .sort({ pinned: -1, createdAt: -1 });
     res.json(debates);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
-module.exports = { startDebate, runRound, addModeratorMessage, endDebate, getDebateHistory, getDebateById };
+const renameDebate = async (req, res) => {
+  try {
+    const debate = await findOwnedDebate(req.params.id, req.user._id, res);
+    if (!debate) return;
+    debate.title = req.body.title;
+    await debate.save();
+    res.json({ message: 'Renamed', title: debate.title });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const deleteDebate = async (req, res) => {
+  try {
+    const debate = await findOwnedDebate(req.params.id, req.user._id, res);
+    if (!debate) return;
+    await Debate.findByIdAndDelete(req.params.id);
+    res.json({ message: 'Deleted' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const togglePin = async (req, res) => {
+  try {
+    const debate = await findOwnedDebate(req.params.id, req.user._id, res);
+    if (!debate) return;
+    debate.pinned = !debate.pinned;
+    await debate.save();
+    res.json({ message: 'Toggled', pinned: debate.pinned });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const shareDebate = async (req, res) => {
+  try {
+    const debate = await findOwnedDebate(req.params.id, req.user._id, res);
+    if (!debate) return;
+    if (!debate.shareId) {
+      debate.shareId = require('crypto').randomUUID();
+      await debate.save();
+    }
+    res.json({ shareId: debate.shareId });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+const getSharedDebate = async (req, res) => {
+  try {
+    const debate = await Debate.findOne({ shareId: req.params.shareId });
+    if (!debate) return res.status(404).json({ message: 'Debate not found' });
+    res.json(debate);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+module.exports = { startDebate, runRound, addModeratorMessage, endDebate, getDebateHistory, getDebateById, renameDebate, deleteDebate, togglePin, shareDebate, getSharedDebate };

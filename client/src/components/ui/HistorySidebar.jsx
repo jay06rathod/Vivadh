@@ -1,12 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-
-const MODEL_META = {
-  llama:    { initial: "L", bg: "#0f2010", color: "#4ade80" },
-  deepseek: { initial: "D", bg: "#0f0f2e", color: "#818cf8" },
-  gemma:    { initial: "G", bg: "#2a1005", color: "#fb923c" },
-  mixtral:  { initial: "M", bg: "#1a0f1a", color: "#d946ef" },
-};
+import { MODEL_META } from "../../config/models";
+import { useAuth } from "../../context/AuthContext";
 
 function ModelDots({ roles = {} }) {
   // Only show models that have an actual role assigned
@@ -35,28 +30,27 @@ function ModelDots({ roles = {} }) {
 
 export default function HistorySidebar({ isOpen, onClose }) {
   const navigate = useNavigate();
+  const { authFetch } = useAuth();
   const [debates, setDebates] = useState([]);
   const [loading, setLoading] = useState(false);
-  const token = localStorage.getItem("token");
 
-  useEffect(() => {
-    if (isOpen) fetchHistory();
-  }, [isOpen]);
-
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/debate/history", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch("/api/debate/history");
+      if (!res || !res.ok) return;
       const data = await res.json();
-      setDebates(Array.isArray(data) ? data : []); // ← fix
+      setDebates(Array.isArray(data) ? data : []);
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
     }
-  };
+  }, [authFetch]);
+
+  useEffect(() => {
+    if (isOpen) fetchHistory();
+  }, [isOpen, fetchHistory]);
 
   return (
     <>

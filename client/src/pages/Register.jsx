@@ -4,6 +4,7 @@ import BackButton from "../components/ui/BackButton";
 import { signInWithPopup } from "firebase/auth";
 import { auth, provider } from "../firebase";
 import { useAuth } from "../context/AuthContext";
+import { apiUrl } from "../utils/api";
 
 const Register = () => {
   const navigate = useNavigate();
@@ -16,7 +17,6 @@ const Register = () => {
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const BASE_URL = import.meta.env.VITE_API_URL || "";
   const { login } = useAuth();
 
   const handleGoogleRegister = async () => {
@@ -26,7 +26,7 @@ const Register = () => {
       const result = await signInWithPopup(auth, provider);
       const idToken = await result.user.getIdToken();
 
-      const res = await fetch(`${BASE_URL}/api/auth/google`, {
+      const res = await fetch(apiUrl('/api/auth/google'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
@@ -74,7 +74,7 @@ const Register = () => {
 
     setLoading(true);
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/register`, {
+      const res = await fetch(apiUrl('/api/auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, email, password }),
@@ -85,9 +85,9 @@ const Register = () => {
         setError(err.message); return;
       }
 
-      const data = await res.json();
+      await res.json();
       navigate("/verify-email", { state: { email } });
-    } catch (err) {
+    } catch {
       setError("Registration failed. Check your connection.");
     } finally {
       setLoading(false);

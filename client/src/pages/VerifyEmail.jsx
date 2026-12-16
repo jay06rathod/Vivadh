@@ -1,6 +1,7 @@
-import React, { useState, useRef } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import React, { useState, useRef, useEffect } from "react";
+import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { apiUrl } from "../utils/api";
 
 export default function VerifyEmail() {
   const navigate = useNavigate();
@@ -16,9 +17,14 @@ export default function VerifyEmail() {
   const [resent, setResent] = useState(false);
   const inputs = useRef([]);
 
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((prev) => prev - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
   if (!email) {
-    navigate("/register");
-    return null;
+    return <Navigate to="/register" replace />;
   }
 
   const handleChange = (index, value) => {
@@ -49,7 +55,7 @@ export default function VerifyEmail() {
     setError("");
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/verify-otp", {
+      const res = await fetch(apiUrl("/api/auth/verify-otp"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, otp: code }),
@@ -59,7 +65,7 @@ export default function VerifyEmail() {
       login(data.user);
       localStorage.setItem("token", data.token);
       navigate("/setup");
-    } catch (err) {
+    } catch {
       setError("Verification failed. Try again.");
     } finally {
       setLoading(false);
@@ -74,7 +80,7 @@ const handleResend = async () => {
     setResent(false);
     setError("");
     try {
-        const res = await fetch("/api/auth/resend-otp", {
+        const res = await fetch(apiUrl("/api/auth/resend-otp"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
@@ -83,13 +89,7 @@ const handleResend = async () => {
         if (!res.ok) { setError(data.message); return; }
         setResent(true);
         setCooldown(30);
-        const interval = setInterval(() => {
-        setCooldown((prev) => {
-            if (prev <= 1) { clearInterval(interval); return 0; }
-            return prev - 1;
-        });
-        }, 1000);
-    } catch (err) {
+    } catch {
         setError("Failed to resend. Try again.");
     } finally {
         setResending(false);

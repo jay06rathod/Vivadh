@@ -9,6 +9,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import GlobalLoader from './components/layout/GlobalLoader';
 import NotFound from './pages/NotFound';
 import VerifyEmail from './pages/VerifyEmail';
+import SharedDebate from './pages/SharedDebate';
 
 
 import { useAuth } from './context/AuthContext'; 
@@ -35,6 +36,7 @@ function AppContent() {
         <Route path='/history' element={
           <ProtectedRoute><History/></ProtectedRoute>
         }/>
+        <Route path='/share/:shareId' element={<SharedDebate />} />
         <Route path='*' element={<NotFound />} />
       </Routes>
     </GlobalLoader>

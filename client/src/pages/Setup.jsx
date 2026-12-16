@@ -2,13 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import HistorySidebar from '../components/ui/HistorySidebar';
 import HamBurger from '../components/ui/HamBurger';
-
-const MODELS = [
-  { id: "llama", name: "Llama 3.3", initial: "L", bg: "#0f2010", color: "#4ade80" },
-  { id: "deepseek", name: "DeepSeek R1", initial: "D", bg: "#0f0f2e", color: "#818cf8" },
-  { id: "gemma", name: "Gemma", initial: "G", bg: "#2a1005", color: "#fb923c" },
-  { id: "mixtral", name: "Mixtral", initial: "M", bg: "#1a0f1a", color: "#d946ef" },
-];
+import { MODELS } from '../config/models';
+import { useAuth } from '../context/AuthContext';
 
 const ROLES = [
   { value: "", label: "No role" },
@@ -32,6 +27,7 @@ const ROUND_OPTIONS = [3, 5, 8, 10];
 
 export default function Setup() {
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const [topic, setTopic] = useState("");
   const [roles, setRoles] = useState({});
   const [tone, setTone] = useState(null);
@@ -44,7 +40,7 @@ export default function Setup() {
   const canStart = showRounds;
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
+    logout();
     navigate('/login');
   };
 
@@ -54,7 +50,7 @@ export default function Setup() {
 
   const handleStart = () => {
     if (!canStart) return;
-    navigate(`/debate`, {
+    navigate(`/debate/new`, {
       state: { topic, roles, tone, rounds }
     });
   };
@@ -74,7 +70,12 @@ export default function Setup() {
           />
           
           <span
-            onClick={() => navigate(0)}
+            onClick={() => {
+              setTopic("");
+              setRoles({});
+              setTone(null);
+              setRounds(5);
+            }}
             className="font-['Syne'] text-base font-bold text-[#f0ece4] cursor-pointer origin-left inline-block"
           >
             Vivadh

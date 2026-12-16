@@ -3,7 +3,7 @@ const { Resend } = require('resend');
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 const sendOTPEmail = async (email, otp) => {
-    await resend.emails.send({
+    const { error } = await resend.emails.send({
         from: 'Vivadh <onboarding@resend.dev>',
         to: email,
         subject: 'Verify your Vivadh account',
@@ -18,6 +18,9 @@ const sendOTPEmail = async (email, otp) => {
             </div>
         `
     });
+    if (error) {
+        throw new Error(error.message || 'Failed to send verification email');
+    }
 };
 
 module.exports = { sendOTPEmail };

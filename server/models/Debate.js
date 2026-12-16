@@ -37,8 +37,23 @@ const debateSchema = new mongoose.Schema({
     enum: ['ongoing', 'completed'],
     default: 'ongoing'
   },
+  title: {
+    type: String,
+    default: null
+  },
+  pinned: {
+    type: Boolean,
+    default: false
+  },
+  shareId: {
+    type: String,
+    default: null
+  },
   messages: [messageSchema],
   summary: String
 }, { timestamps: true });
+
+debateSchema.index({ user: 1, pinned: -1, createdAt: -1 });
+debateSchema.index({ shareId: 1 }, { sparse: true });
 
 module.exports = mongoose.model('Debate', debateSchema);

@@ -4,6 +4,7 @@ import BackButton from "../components/ui/BackButton";
 import { signInWithPopup } from "firebase/auth";
 import { auth, provider } from "../firebase";
 import { useAuth } from "../context/AuthContext";
+import { apiUrl } from "../utils/api";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -13,7 +14,6 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const BASE_URL = import.meta.env.VITE_API_URL || "";
   const { login } = useAuth();
 
   const handleGoogleLogin = async () => {
@@ -23,7 +23,7 @@ const Login = () => {
       const result = await signInWithPopup(auth, provider);
       const idToken = await result.user.getIdToken();
 
-      const res = await fetch(`${BASE_URL}/api/auth/google`, {
+      const res = await fetch(apiUrl('/api/auth/google'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
@@ -46,12 +46,10 @@ const Login = () => {
       localStorage.setItem('token', data.token);
       navigate("/setup");
     } catch (err) {
-      if (err.code === 'auth/popup-closed-by-user') return;
-      console.error("Google sign-in error:", err);
       if (err.code === 'auth/popup-closed-by-user') {
-        // User closed the popup — not an error worth showing
         return;
       }
+      console.error("Google sign-in error:", err);
       setError("Google sign-in failed. Please try again.");
     } finally {
       setLoading(false);
@@ -69,7 +67,7 @@ const Login = () => {
 
     setLoading(true);
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/login`, {
+      const res = await fetch(apiUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -86,7 +84,7 @@ const Login = () => {
       login(data.user);
       localStorage.setItem('token', data.token);
       navigate("/setup");
-    } catch (err) {
+    } catch {
       setError("Login failed. Check your connection.");
     } finally {
       setLoading(false);

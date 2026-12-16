@@ -11,11 +11,18 @@ connectDB();
 
 const app = express();
 
+const defaultOrigins = [
+  'http://localhost:5173',
+  'https://vivadh-sandy.vercel.app',
+  'https://vivadh-c081d.web.app',
+  'https://vivadh-c081d.firebaseapp.com',
+];
+const allowedOrigins = process.env.CORS_ORIGINS
+  ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+  : defaultOrigins;
+
 app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'https://vivadh-sandy.vercel.app'  // ← add this
-  ],
+  origin: allowedOrigins,
   credentials: true
 }));
 app.use(express.json());

@@ -1,35 +1,56 @@
-import { createContext, useState, useContext, useEffect } from 'react';
+import { createContext, useState, useContext, useCallback } from 'react';
+import { apiUrl } from '../utils/api';
 
 const AuthContext = createContext();
 
-export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+const isTokenValid = (token) => {
+    if (!token) return false;
+    try {
+        const parts = token.split('.');
+        if (parts.length !== 3) return false;
+        const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+        if (payload.exp && payload.exp * 1000 < Date.now()) return false;
+        return true;
+    } catch {
+        return false;
+    }
+};
 
-    useEffect(() => {
+const readStoredUser = () => {
     try {
         const stored = localStorage.getItem('user');
-        if (stored && stored !== 'undefined') setUser(JSON.parse(stored));
-    } catch (e) {
+        const token = localStorage.getItem('token');
+        if (!stored || stored === 'undefined' || !isTokenValid(token)) {
+            localStorage.removeItem('user');
+            localStorage.removeItem('token');
+            return null;
+        }
+        return JSON.parse(stored);
+    } catch {
         localStorage.removeItem('user');
+        localStorage.removeItem('token');
+        return null;
     }
-    setLoading(false);
-}, []);
+};
 
-    const login = (userData) => {
+export const AuthProvider = ({ children }) => {
+    const [user, setUser] = useState(readStoredUser);
+    const loading = false;
+
+    const login = useCallback((userData) => {
         localStorage.setItem('user', JSON.stringify(userData));
         setUser(userData);
-    };
+    }, []);
 
-    const logout = () => {
+    const logout = useCallback(() => {
         localStorage.removeItem('user');
         localStorage.removeItem('token');
         setUser(null);
-    };
+    }, []);
 
-    const authFetch = async (url, options = {}) => {
+    const authFetch = useCallback(async (url, options = {}) => {
         const token = localStorage.getItem('token');
-        const res = await fetch(url, {
+        const res = await fetch(apiUrl(url), {
             ...options,
             headers: {
                 'Content-Type': 'application/json',
@@ -45,7 +66,7 @@ export const AuthProvider = ({ children }) => {
         }
 
         return res;
-    };
+    }, [logout]);
 
     return (
         <AuthContext.Provider value={{ user, loading, login, logout, authFetch }}>
@@ -54,4 +75,5 @@ export const AuthProvider = ({ children }) => {
     );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

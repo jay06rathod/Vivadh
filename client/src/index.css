@@ -34,15 +34,6 @@
   }
 }
 
-@font-face {
-  font-family: 'VivadhCustom';
-  src: url('./assets/fonts/VivadhFont.woff2') format('woff2'); /* Update with your exact filename */
-  font-weight: 800;
-  font-style: normal;
-  font-display: swap;
-}
-
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

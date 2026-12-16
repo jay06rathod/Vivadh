@@ -1,5 +1,5 @@
 const express = require('express');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const router = express.Router();
 const { register, login, googleAuth, verifyOTP, resendOTP } = require('../controllers/authController');
 
@@ -32,11 +32,20 @@ const loginValidation = [
     body('password').notEmpty().withMessage('Password is required'),
 ];
 
+const otpValidation = [
+    body('email').isEmail().normalizeEmail().withMessage('Invalid email'),
+    body('otp').trim().isLength({ min: 6, max: 6 }).isNumeric().withMessage('Invalid OTP'),
+];
+
+const resendOtpValidation = [
+    body('email').isEmail().normalizeEmail().withMessage('Invalid email'),
+];
+
 router.post('/register', authLimiter, registerValidation, validateRequest, register);
 router.post('/login', authLimiter, loginValidation, validateRequest, login);
 router.post('/google', authLimiter, googleAuth);
-router.post('/verify-otp', verifyOTP);
-router.post('/resend-otp', resendOTP);
+router.post('/verify-otp', authLimiter, otpValidation, validateRequest, verifyOTP);
+router.post('/resend-otp', authLimiter, resendOtpValidation, validateRequest, resendOTP);
 
 
 module.exports = router;

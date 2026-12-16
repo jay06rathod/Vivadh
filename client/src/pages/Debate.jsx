@@ -3,23 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import HistorySidebar from '../components/ui/HistorySidebar';
 import HamBurger from '../components/ui/HamBurger';
-
-const MODEL_META = {
-  llama:    { name: "Llama 3.3 70B", handle: "@llama",    initial: "L", bg: "#0f2010", color: "#4ade80" },
-  gemma:    { name: "Llama 3.1 8B",  handle: "@gemma",    initial: "G", bg: "#2a1005", color: "#fb923c" },
-  mixtral:  { name: "Llama 4 Scout", handle: "@mixtral",  initial: "S", bg: "#1a0f1a", color: "#d946ef" },
-  deepseek: { name: "Qwen3 32B",     handle: "@deepseek", initial: "Q", bg: "#0f0f2e", color: "#818cf8" },
-};
-
-const ROLE_LABELS = {
-  proposition:       "Proposition",
-  opposition:        "Opposition",
-  "devils-advocate": "Devil's Advocate",
-  skeptic:           "Skeptic",
-  pragmatist:        "Pragmatist",
-  visionary:         "Visionary",
-  contrarian:        "Contrarian",
-};
+import { MODEL_META, ROLE_LABELS } from '../config/models';
 
 function Avatar({ modelId }) {
   const meta = MODEL_META[modelId];
@@ -34,31 +18,9 @@ function Avatar({ modelId }) {
   );
 }
 
-function MessageCard({ message }) {
+function MessageCard({ message, isPlaying, onToggleSpeak }) {
   const meta = MODEL_META[message.modelId];
-  const [isPlaying, setIsPlaying] = useState(false);
   if (!meta) return null;
-
-  const handleSpeak = () => {
-    if (isPlaying) {
-      window.speechSynthesis.cancel();
-      setIsPlaying(false);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(message.content);
-    utterance.rate = 1.05;
-    utterance.pitch = 1;
-    utterance.volume = 1;
-    const voices = window.speechSynthesis.getVoices();
-    const englishVoices = voices.filter(v => v.lang.startsWith('en'));
-    const voiceIndex = ['llama', 'gemma', 'mixtral', 'deepseek'].indexOf(message.modelId);
-    if (englishVoices[voiceIndex]) utterance.voice = englishVoices[voiceIndex];
-    utterance.onstart = () => setIsPlaying(true);
-    utterance.onend = () => setIsPlaying(false);
-    utterance.onerror = () => setIsPlaying(false);
-    window.speechSynthesis.speak(utterance);
-  };
 
   return (
     <div className="flex gap-3 animate-[fadeUp_0.4s_ease_both]">
@@ -74,7 +36,7 @@ function MessageCard({ message }) {
           )}
           <span className="text-[10px] text-[#333] ml-auto">Round {message.round}</span>
           <button
-            onClick={handleSpeak}
+            onClick={onToggleSpeak}
             className={`ml-1 p-1 rounded-md transition-colors ${isPlaying ? "text-[#4ade80]" : "text-[#333] hover:text-[#888]"}`}
             title={isPlaying ? "Stop" : "Listen"}
           >
@@ -155,7 +117,7 @@ export default function Debate() {
   const navigate = useNavigate();
   const { id } = useParams();
   const { topic, roles = {}, tone, rounds = 5 } = location.state || {};
-  const { authFetch } = useAuth();
+  const { authFetch, logout } = useAuth();
 
   // console.log("useParams id:", id);
   // console.log("location.state:", location.state);
@@ -178,25 +140,54 @@ export default function Debate() {
   const [displayTopic, setDisplayTopic] = useState(topic || "");
   const [summary, setSummary] = useState("");
   const [isScrolled, setIsScrolled] = useState(false);
+  const [streamError, setStreamError] = useState("");
+  const [playingKey, setPlayingKey] = useState(null);
+  const [voices, setVoices] = useState(() =>
+    typeof window !== "undefined" && window.speechSynthesis ? window.speechSynthesis.getVoices() : []
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    const synth = window.speechSynthesis;
+    const updateVoices = () => setVoices(synth.getVoices());
+    synth.addEventListener?.("voiceschanged", updateVoices);
+    return () => {
+      synth.removeEventListener?.("voiceschanged", updateVoices);
+      synth.cancel();
+    };
+  }, []);
 
   const feedRef = useRef(null);
   const inputRef = useRef(null);
   const hasStarted = useRef(false);
+  const activeControllerRef = useRef(null);
 
-useEffect(() => {
-  if (hasStarted.current) return;
-  hasStarted.current = true;
+  const startDebateRef = useRef(null);
+  const loadExistingDebateRef = useRef(null);
 
-  if (location.state?.topic) {
-    // New debate from Setup
-    startDebate();
-  } else if (id && id !== 'new') {
-    // Load existing from history
-    loadExistingDebate(id);
-  } else {
-    navigate("/setup");
-  }
-});
+  useEffect(() => {
+    if (location.state?.topic && (!id || id === 'new')) {
+      if (hasStarted.current) return;
+      hasStarted.current = true;
+      startDebateRef.current?.();
+    } else if (id && id !== 'new') {
+      hasStarted.current = false;
+      setMessages([]);
+      setPhase("running");
+      setCurrentRound(1);
+      setSummary("");
+      setStreamError("");
+      loadExistingDebateRef.current?.(id);
+    } else {
+      navigate("/setup");
+    }
+
+    return () => {
+      activeControllerRef.current?.abort();
+      window.speechSynthesis?.cancel();
+      setPlayingKey(null);
+    };
+  }, [id, location.state?.topic, navigate]);
 
   useEffect(() => {
     if (feedRef.current) {
@@ -204,23 +195,15 @@ useEffect(() => {
     }
   }, [messages, streamingContent]);
 
-  useEffect(() => {
-    if (!location.state?.topic && id && id !== 'new') {
-      // ID changed — load the new debate
-      setMessages([]);
-      setPhase("running");
-      setCurrentRound(1);
-      setSummary("");
-      loadExistingDebate(id);
-    }
-  }, [id]); 
-
-  const loadExistingDebate = async (debateId) => {
-    
+  const loadExistingDebate = async (targetDebateId) => {
       setIsLoading(true);
       try {
-        const res = await authFetch(`/api/debate/${debateId}`);
+        const res = await authFetch(`/api/debate/${targetDebateId}`);
         if (!res) return; // authFetch already handled 401
+        if (!res.ok) {
+          navigate("/history");
+          return;
+        }
 
         const debate = await res.json();
         setDebateId(debate._id);
@@ -231,10 +214,8 @@ useEffect(() => {
         rolesRef.current = debate.roles || {};
         roundsRef.current = debate.rounds;
 
-        // Fix 4 — include moderator messages, don't filter them out
         const mapped = debate.messages.map(m => {
           if (m.modelId === 'user') {
-            // Moderator message — use type flag so ModeratorCard renders
             return { type: 'moderator', content: m.content, round: m.round };
           }
           return {
@@ -247,65 +228,66 @@ useEffect(() => {
         setMessages(mapped);
 
         if (debate.status === 'completed') {
-          setCurrentRound(debate.rounds); // Fix 5 — use DB value not location.state
+          setCurrentRound(debate.rounds);
           setPhase("ended");
-          if (debate.status === 'completed') {
-            setCurrentRound(debate.rounds);
-            setPhase("ended");
-            if (debate.summary) setSummary(debate.summary); // ← restore summary
-          }
+          if (debate.summary) setSummary(debate.summary);
         } else {
           const nonModeratorMessages = mapped.filter(m => m.type !== 'moderator');
           const lastRound = nonModeratorMessages.length > 0
             ? Math.max(...nonModeratorMessages.map(m => m.round))
             : 0;
-          setCurrentRound(lastRound); // Fix 5 — correct round from DB
+          setCurrentRound(lastRound);
           setPhase("moderating");
         }
 
       } catch (err) {
+        if (err.name === 'AbortError') return;
         console.error(err);
         navigate("/history");
       } finally {
         setIsLoading(false);
       }
-};
+  };
 
-const startDebate = async () => {
-  setIsLoading(true);
-  try {
-    const res = await authFetch("/api/debate/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json"},
-      body: JSON.stringify({ topic, roles, tone, rounds }),
-    });
-    if (!res.ok) {
-      const err = await res.json();
-      console.error("startDebate failed:", err.message);
-      return;
+  const startDebate = async () => {
+    setIsLoading(true);
+    setStreamError("");
+    try {
+      const res = await authFetch("/api/debate/start", {
+        method: "POST",
+        body: JSON.stringify({ topic, roles, tone, rounds }),
+      });
+      if (!res) return;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStreamError(err.message || "Failed to start debate.");
+        setPhase("moderating");
+        return;
+      }
+      const data = await res.json();
+      setDebateId(data.debateId);
+      setDisplayTopic(topic);
+
+      // Update browser URL so refreshing resumes this debate from DB
+      window.history.replaceState(
+        { topic, roles, tone, rounds },
+        '',
+        `/debate/${data.debateId}`
+      );
+
+      await runRound(data.debateId, 1);
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      console.error(err);
+      setStreamError("Failed to start debate. Check your connection.");
+      setPhase("moderating");
+    } finally {
+      setIsLoading(false);
     }
-    const data = await res.json();
-    setDebateId(data.debateId);
-    setDisplayTopic(topic);
-
-    // ← Replace URL with real MongoDB ID — no remount, no Date.now()
-    window.history.replaceState(
-      { topic, roles, tone, rounds }, // preserve state
-      '',
-      `/debate/new`
-    );
-
-    await runRound(data.debateId, 1);
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setIsLoading(false);
-  }
-};
+  };
 
 const handleFeedScroll = () => {
   if (feedRef.current) {
-    // If scrolled down more than 50 pixels, set to true. Otherwise, false.
     setIsScrolled(feedRef.current.scrollTop > 25); 
   }
 };
@@ -314,157 +296,146 @@ const handleFeedScroll = () => {
   const getActiveRoles = () => Object.keys(roles).length > 0 ? roles : rolesRef.current;
   const getActiveRounds = () => rounds > 0 ? rounds : roundsRef.current;
 
-  const runRound = async (id, round) => {
-    const dId = id || debateId;
+  const streamRoundRequest = async (dId, payload, fallbackPhase, onRoundEnd) => {
     const activeRoles = getActiveRoles();
-    const activeRounds = getActiveRounds();
+    activeControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
+    setStreamError("");
     setPhase("running");
 
-    const res = await authFetch(`/api/debate/${dId}/round`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json"},
-      body: JSON.stringify({ round }),
-    });
+    try {
+      const res = await authFetch(`/api/debate/${dId}/round`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
 
-    if (!res.ok) { console.error("runRound failed:", res.status); return; }
+      if (!res) return;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStreamError(err.message || `Round failed (${res.status}).`);
+        setPhase(fallbackPhase);
+        return;
+      }
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    const state = { modelId: null, role: "", text: "" };
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let receivedRoundEnd = false;
+      const state = { modelId: null, role: "", text: "" };
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
 
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const raw = line.slice(6).trim();
-        if (!raw || raw === "[DONE]") continue;
-        try {
-          const event = JSON.parse(raw);
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const raw = line.slice(6).trim();
+          if (!raw || raw === "[DONE]") continue;
+          try {
+            const event = JSON.parse(raw);
 
-          if (event.type === "model_start") {
-            state.modelId = event.modelId;
-            state.role = activeRoles[event.modelId] || "";
-            state.text = "";
-            setStreamingModel(event.modelId);
-            setStreamingContent("");
-          }
-          if (event.type === "token") {
-            state.text += event.content;
-            setStreamingContent(state.text);
-          }
-          if (event.type === "model_end") {
-            const savedId = state.modelId;
-            const savedRole = state.role;
-            const savedText = state.text;
-            state.modelId = null; state.role = ""; state.text = "";
-            setStreamingModel(null); setStreamingContent("");
-            if (savedId && savedText) {
-              setMessages((prev) => [...prev, { modelId: savedId, role: savedRole, round, content: savedText }]);
+            if (event.type === "model_start") {
+              state.modelId = event.modelId;
+              state.role = activeRoles[event.modelId] || "";
+              state.text = "";
+              setStreamingModel(event.modelId);
+              setStreamingContent("");
             }
-          }
-          if (event.type === "round_end") {
-            setStreamingModel(null); setStreamingContent("");
-            if (round < activeRounds) {
-              setPhase("moderating");
-            } else {
-              await endDebate(dId);
+            if (event.type === "token") {
+              state.text += event.content;
+              setStreamingContent(state.text);
             }
+            if (event.type === "model_end") {
+              const savedId = state.modelId;
+              const savedRole = state.role;
+              const savedText = state.text;
+              state.modelId = null; state.role = ""; state.text = "";
+              setStreamingModel(null); setStreamingContent("");
+              if (savedId && savedText) {
+                setMessages((prev) => [...prev, { modelId: savedId, role: savedRole, round: payload.round, content: savedText }]);
+              }
+            }
+            if (event.type === "round_end") {
+              receivedRoundEnd = true;
+              setStreamingModel(null); setStreamingContent("");
+              await onRoundEnd();
+            }
+            if (event.type === "error") {
+              setStreamError(event.message || "Model streaming failed.");
+              setStreamingModel(null); setStreamingContent("");
+              setPhase(fallbackPhase);
+              return;
+            }
+          } catch (e) {
+            console.error(e);
           }
-          if (event.type === "error") {
-            console.error("Stream error:", event.message);
-            setStreamingModel(null); setStreamingContent("");
-          }
-        } catch (e) {
-          console.error(e);
         }
       }
+
+      if (!receivedRoundEnd) {
+        setStreamingModel(null);
+        setStreamingContent("");
+        setStreamError("Stream ended unexpectedly. You can continue or try again.");
+        setPhase(fallbackPhase);
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      console.error(err);
+      setStreamingModel(null);
+      setStreamingContent("");
+      setStreamError("Connection lost during debate round.");
+      setPhase(fallbackPhase);
     }
+  };
+
+  const runRound = async (targetId, round) => {
+    const dId = targetId || debateId;
+    const activeRounds = getActiveRounds();
+    await streamRoundRequest(dId, { round }, "moderating", async () => {
+      if (round < activeRounds) {
+        setPhase("moderating");
+      } else {
+        await endDebate(dId);
+      }
+    });
   };
 
   const handleModeratorSubmit = async () => {
     if (!moderatorInput.trim() || phase !== "moderating") return;
     const msg = moderatorInput.trim();
-    setModeratorInput("");
-    setMessages((prev) => [...prev, { type: "moderator", content: msg }]);
+    setStreamError("");
+
     try {
-      await authFetch(`/api/debate/${debateId}/moderator`, {
+      const res = await authFetch(`/api/debate/${debateId}/moderator`, {
         method: "POST",
-        headers: { "Content-Type": "application/json"},
         body: JSON.stringify({ content: msg, roundNumber: currentRound }),
       });
-    } catch (e) { console.error(e); }
-    await runModeratorRound(debateId, currentRound, msg);
+      if (!res) return;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStreamError(err.message || "Failed to send moderator message.");
+        return;
+      }
+      setModeratorInput("");
+      setMessages((prev) => [...prev, { type: "moderator", content: msg, round: currentRound }]);
+      await runModeratorRound(debateId, currentRound, msg);
+    } catch (e) {
+      console.error(e);
+      setStreamError("Failed to send moderator message.");
+    }
   };
 
-  const runModeratorRound = async (id, round, moderatorMsg) => {
-    const dId = id || debateId;
-    const activeRoles = getActiveRoles();
-    setPhase("running");
-
-    const res = await authFetch(`/api/debate/${dId}/round`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json"},
-      body: JSON.stringify({ round, moderatorMessage: moderatorMsg }),
+  const runModeratorRound = async (targetId, round, moderatorMsg) => {
+    const dId = targetId || debateId;
+    await streamRoundRequest(dId, { round, moderatorMessage: moderatorMsg }, "moderating", async () => {
+      setPhase("waiting");
     });
-
-    if (!res.ok) { console.error("runModeratorRound failed:", res.status); return; }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    const state = { modelId: null, role: "", text: "" };
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
-
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const raw = line.slice(6).trim();
-        if (!raw || raw === "[DONE]") continue;
-        try {
-          const event = JSON.parse(raw);
-          if (event.type === "model_start") {
-            state.modelId = event.modelId;
-            state.role = activeRoles[event.modelId] || "";
-            state.text = "";
-            setStreamingModel(event.modelId);
-            setStreamingContent("");
-          }
-          if (event.type === "token") {
-            state.text += event.content;
-            setStreamingContent(state.text);
-          }
-          if (event.type === "model_end") {
-            const savedId = state.modelId;
-            const savedRole = state.role;
-            const savedText = state.text;
-            state.modelId = null; state.role = ""; state.text = "";
-            setStreamingModel(null); setStreamingContent("");
-            if (savedId && savedText) {
-              setMessages((prev) => [...prev, { modelId: savedId, role: savedRole, round, content: savedText }]);
-            }
-          }
-          if (event.type === "round_end") {
-            setStreamingModel(null); setStreamingContent("");
-            setPhase("waiting");
-          }
-          if (event.type === "error") {
-            console.error("Stream error:", event.message);
-            setStreamingModel(null); setStreamingContent("");
-          }
-        } catch (e) {console.error(e)}
-      }
-    }
   };
 
 const handleNextRound = async () => {
@@ -484,18 +455,54 @@ const handleNextRound = async () => {
   await runRound(debateId, next);
 };
 
-  const endDebate = async (id) => {
-    const dId = id || debateId;
-    setPhase("ended");
+  const endDebate = async (targetId) => {
+    const dId = targetId || debateId;
+    setStreamError("");
     try {
       const res = await authFetch(`/api/debate/${dId}/end`, {
         method: "POST",
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.summary) setSummary(data.summary); // ← capture summary
+      if (!res) return;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStreamError(err.message || "Failed to end debate.");
+        setPhase("moderating");
+        return;
       }
-    } catch (e) { console.error(e); }
+      const data = await res.json();
+      if (data.summary) setSummary(data.summary);
+      setPhase("ended");
+    } catch (e) {
+      console.error(e);
+      setStreamError("Failed to generate debate summary.");
+      setPhase("moderating");
+    }
+  };
+
+  startDebateRef.current = startDebate;
+  loadExistingDebateRef.current = loadExistingDebate;
+
+  const handleToggleSpeak = (key, message) => {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    const synth = window.speechSynthesis;
+    if (playingKey === key) {
+      synth.cancel();
+      setPlayingKey(null);
+      return;
+    }
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(message.content);
+    utterance.rate = 1.05;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+    const availableVoices = voices.length ? voices : synth.getVoices();
+    const englishVoices = availableVoices.filter(v => v.lang.startsWith('en'));
+    const voiceIndex = ['llama', 'gemma', 'mixtral', 'deepseek'].indexOf(message.modelId);
+    if (englishVoices[voiceIndex]) utterance.voice = englishVoices[voiceIndex];
+    utterance.onstart = () => setPlayingKey(key);
+    utterance.onend = () => setPlayingKey(prev => (prev === key ? null : prev));
+    utterance.onerror = () => setPlayingKey(prev => (prev === key ? null : prev));
+    synth.speak(utterance);
   };
 
   const renderedRounds = [];
@@ -509,13 +516,20 @@ const handleNextRound = async () => {
       renderedRounds.push(<RoundDivider key={`rd-${msg.round}`} round={msg.round} />);
       lastRound = msg.round;
     }
-    renderedRounds.push(<MessageCard key={i} message={msg} />);
+    renderedRounds.push(
+      <MessageCard
+        key={i}
+        message={msg}
+        isPlaying={playingKey === i}
+        onToggleSpeak={() => handleToggleSpeak(i, msg)}
+      />
+    );
   });
 
   const activeRounds = getActiveRounds();
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
+    logout();
     navigate('/login');
   };
 
@@ -534,7 +548,7 @@ const handleNextRound = async () => {
           />
 
           <span
-            onClick={() => navigate(0)}
+            onClick={() => navigate("/setup")}
             className="font-['Syne'] text-base font-bold text-[#f0ece4] cursor-pointer"
           >
             Vivadh
@@ -625,6 +639,18 @@ const handleNextRound = async () => {
       {/* Fixed bottom bar */}
       <div className="fixed bottom-0 left-0 right-0 bg-[#0a0a0a] border-t border-[#1a1a1a] px-4 py-3">
         <div className="max-w-3xl mx-auto flex flex-col gap-2">
+          {streamError && (
+            <div className="flex items-center justify-between gap-3 text-xs text-red-400 bg-red-400/10 border border-red-400/20 rounded-xl px-3 py-2">
+              <span>{streamError}</span>
+              <button
+                type="button"
+                onClick={() => setStreamError("")}
+                className="text-red-300 hover:text-white transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {(phase === "moderating" || phase === "waiting") && (
             <div className="flex gap-3 items-end">
               <div className="flex-1 bg-[#111] border border-[#2a2a2a] rounded-xl px-4 py-3 flex items-end gap-2 focus-within:border-[#444] transition-colors">

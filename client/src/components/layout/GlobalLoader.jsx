@@ -4,22 +4,16 @@ const GlobalLoader = ({ isLoading, children }) => {
   const [showLoader, setShowLoader] = useState(false);
 
   useEffect(() => {
-    let timer;
-    
-    if (isLoading) {
-      // Wait 250ms before showing the loader. 
-      // If isLoading turns false before 250ms, it cancels.
-      timer = setTimeout(() => setShowLoader(true), 250);
-    } else {
-      setShowLoader(false);
-    }
-
+    const delay = isLoading ? 250 : 0;
+    const timer = setTimeout(() => setShowLoader(isLoading), delay);
     return () => clearTimeout(timer);
-  }, [isLoading]); 
+  }, [isLoading]);
+
+  const visible = isLoading && showLoader;
 
   return (
     <>
-      {showLoader && (
+      {visible && (
         <div className="fixed inset-0 z-[9999] bg-[#0a0a0a] flex items-center justify-center">
           <div className="preloader">
             <div className="crack crack1"></div>
@@ -30,7 +24,7 @@ const GlobalLoader = ({ isLoading, children }) => {
           </div>
         </div>
       )}
-      <div style={{ opacity: showLoader ? 0 : 1, transition: 'opacity 0.2s' }}>
+      <div style={{ opacity: visible ? 0 : 1, transition: 'opacity 0.2s' }}>
         {children}
       </div>
     </>

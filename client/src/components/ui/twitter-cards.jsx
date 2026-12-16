@@ -30,19 +30,21 @@ function VerifiedBadge() {
 export function TestimonialCard({
   className,
   avatar,
-  username = "PEPE",
-  handle = "@PEPE_bigbrother",
-  content = "This is amazing! 🔥",
-  date = "Jan 5, 2026",
+  badgeText = "AI",
+  username = "Llama 3.3 70B",
+  handle = "@llama · Proposition",
+  content = "AI elevates democracy by auditing policy claims in seconds, freeing citizens to focus on values rather than noise.",
+  date = "Round 1",
   verified = true,
   likes = 142,
   retweets = 23,
-  tweetUrl = "#",
+  tweetUrl,
   onHover,
   onLeave,
   isActive,
   onTap,
 }) {
+  const isExternalLink = Boolean(tweetUrl && tweetUrl !== "#");
   const handleClick = (e) => {
     const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     if (isTouchDevice && !isActive) {
@@ -51,11 +53,11 @@ export function TestimonialCard({
     }
   };
 
+  const Tag = isExternalLink ? "a" : "div";
+
   return (
-    <a
-      href={tweetUrl}
-      target="_blank"
-      rel="noopener noreferrer"
+    <Tag
+      {...(isExternalLink ? { href: tweetUrl, target: "_blank", rel: "noopener noreferrer" } : {})}
       onClick={handleClick}
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
@@ -66,8 +68,8 @@ export function TestimonialCard({
       )}
     >
       <div className="flex items-start gap-3 mb-3">
-        <div className="size-10 rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center overflow-hidden shrink-0">
-          {avatar ? <img src={avatar} alt={username} className="w-full h-full object-cover" /> : <span>🐸</span>}
+        <div className="size-10 rounded-full bg-gradient-to-br from-emerald-500/30 to-emerald-700/40 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center overflow-hidden shrink-0">
+          {avatar ? <img src={avatar} alt={username} className="w-full h-full object-cover" /> : <span>{badgeText}</span>}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1">
@@ -94,7 +96,7 @@ export function TestimonialCard({
           </div>
         </div>
       </div>
-    </a>
+    </Tag>
   );
 }
 
