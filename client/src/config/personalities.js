@@ -83,6 +83,13 @@ export const PERSONALITY_LIST = [
     speakExpression: "frustrated",
     reactExpression: "facepalm",
   },
+  {
+    id: "chronically-online",
+    label: "The Chronically Online Guy",
+    description: "Brainrot enjoyer: short attention span, memes, football banter & 67/115 lore.",
+    speakExpression: "laughing",
+    reactExpression: "distracted",
+  },
 ];
 
 export const PERSONALITY_META = Object.fromEntries(

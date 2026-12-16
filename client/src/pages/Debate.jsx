@@ -13,13 +13,21 @@ import { extractCompleteSentences } from '../utils/voiceManager';
 
 const REACTION_SYMBOLS = ["!", "?", "✓", "⚡"];
 
-const getSpeakerExpression = (personalityId, round = 1) => {
+const hasChronicallyOnlineTrigger = (text) =>
+  Boolean(text && /\b67\b|6\s*-\s*7|\b115\b|manchester\s+united|man\s+united|man\s+utd/i.test(text));
+
+const getSpeakerExpression = (personalityId, round = 1, text = "") => {
   if (!personalityId) return null;
   if (personalityId === "baited-guy") {
     return round >= 3 ? "frustrated" : round === 2 ? "angry" : "shock";
   }
   if (personalityId === "sane-guy") {
     return round >= 3 ? "facepalm" : round === 2 ? "frustrated" : "confused";
+  }
+  if (personalityId === "chronically-online") {
+    if (hasChronicallyOnlineTrigger(text)) return "excited";
+    if (text && text.includes("?")) return "confused";
+    return "laughing";
   }
   return PERSONALITY_META[personalityId]?.speakExpression || null;
 };
@@ -650,10 +658,24 @@ export default function Debate() {
   );
 
   const stageExpressions = { ...reactExpressions };
-  if (activeMode === "chaos" && stageActiveSpeakerId) {
-    const spPers = activePersonalities[stageActiveSpeakerId];
-    const spExp = getSpeakerExpression(spPers, dialogueRound);
-    if (spExp) stageExpressions[stageActiveSpeakerId] = spExp;
+  if (activeMode === "chaos") {
+    if (stageActiveSpeakerId) {
+      const spPers = activePersonalities[stageActiveSpeakerId];
+      const spExp = getSpeakerExpression(spPers, dialogueRound, dialogueText);
+      if (spExp) stageExpressions[stageActiveSpeakerId] = spExp;
+    }
+    // Occasionally display pixel phone when Chronically Online Guy is listening
+    for (const mId of Object.keys(MODEL_META)) {
+      if (
+        mId !== stageActiveSpeakerId &&
+        !stageExpressions[mId] &&
+        activePersonalities[mId] === "chronically-online" &&
+        stageIsSpeaking &&
+        (messages.length + dialogueRound) % 2 === 0
+      ) {
+        stageExpressions[mId] = "distracted";
+      }
+    }
   }
   const dialogueExpression =
     stageActiveSpeakerId && stageExpressions[stageActiveSpeakerId]

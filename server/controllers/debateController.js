@@ -203,6 +203,21 @@ const findOwnedDebate = async (debateId, userId, res) => {
   return debate;
 };
 
+const getChronicallyOnlineTriggers = (text) => {
+  if (!text) return '';
+  const triggers = [];
+  if (/\b67\b|6\s*-\s*7/.test(text)) {
+    triggers.push('Someone just mentioned 67 — get disproportionately excited and drop a 6-7 joke!');
+  }
+  if (/\b115\b/.test(text)) {
+    triggers.push("Someone just mentioned 115 — immediately reference Manchester City's 115 charges!");
+  }
+  if (/manchester\s+united|man\s+united|man\s+utd/i.test(text)) {
+    triggers.push('Someone mentioned Manchester United — squeeze in a joke about their struggles regardless of the topic!');
+  }
+  return triggers.length > 0 ? ` SPECIAL TRIGGERS: ${triggers.join(' ')}` : '';
+};
+
 const formatTranscriptEntry = (m, mode = 'classic') => {
   if (m.modelId === 'user') return `[Moderator]: ${m.content}`;
   const speaker = modelLabels[m.modelId] || m.modelId;
@@ -282,12 +297,22 @@ const runRound = async (req, res) => {
         ...currentRoundMessages.map((m) => formatTranscriptEntry(m, mode)),
       ].slice(-12);
 
+      const recentContextText = [
+        debate.topic,
+        ...historyEntries,
+        moderatorMessage || '',
+      ].join('\n');
+      const triggerHint =
+        personality === 'chronically-online'
+          ? getChronicallyOnlineTriggers(recentContextText)
+          : '';
+
       const roundPrompt = moderatorMessage
-        ? `It is still round ${roundNumber}. Respond out loud to the moderator's intervention ("${moderatorMessage}") and push back on or sharpen the points made above.`
+        ? `It is still round ${roundNumber}. Respond out loud to the moderator's intervention ("${moderatorMessage}") and push back on or sharpen the points made above.${triggerHint}`
         : roundNumber === 1 && historyEntries.length === 0
-          ? `Round ${roundNumber} opening turn. State your core argument aloud cleanly and boldly.`
+          ? `Round ${roundNumber} opening turn. State your core argument aloud cleanly and boldly.${triggerHint}`
           : mode === 'chaos'
-            ? `Round ${roundNumber}. React naturally to what the others just said—call out specific speakers by name, catch tone/bait/contradictions, and keep your argument moving.`
+            ? `Round ${roundNumber}. React naturally to what the others just said—call out specific speakers by name, catch tone/bait/contradictions, and keep your argument moving.${triggerHint}`
             : `Round ${roundNumber}. Listen to what the others just said above and reply out loud — name the speaker you are challenging or building on, and drive the debate forward.`;
 
       const userContent = historyEntries.length > 0
@@ -538,4 +563,4 @@ const getSharedDebate = async (req, res) => {
   }
 };
 
-module.exports = { startDebate, runRound, addModeratorMessage, endDebate, getDebateHistory, getDebateById, renameDebate, deleteDebate, togglePin, shareDebate, getSharedDebate };
+module.exports = { startDebate, runRound, addModeratorMessage, endDebate, getDebateHistory, getDebateById, renameDebate, deleteDebate, togglePin, shareDebate, getSharedDebate, getChronicallyOnlineTriggers };

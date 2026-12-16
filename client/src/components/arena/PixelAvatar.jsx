@@ -156,6 +156,8 @@ const EXPRESSION_BADGE = {
   shock: "?!",
   frustrated: "💢",
   suspicious: "👀",
+  distracted: "📱",
+  excited: "⚡",
 };
 
 function useReducedMotion() {
@@ -218,7 +220,7 @@ export default function PixelAvatar({
   const isMouthOpen = state === "speaking" && !reducedMotion && (mouthOpen || autoMouth);
   const isBlinking = blink && !reducedMotion && !expression;
 
-  const isShakeExpression = expression === "angry" || expression === "frustrated" || expression === "shock";
+  const isShakeExpression = expression === "angry" || expression === "frustrated" || expression === "shock" || expression === "excited";
   const motionClass =
     reducedMotion
       ? ""
@@ -277,16 +279,16 @@ export default function PixelAvatar({
 
             let fill = palette[cell];
             if (cell === "E") {
-              if (isBlinking || expression === "eyeroll" || expression === "laughing") {
+              if (isBlinking || expression === "eyeroll" || expression === "laughing" || expression === "distracted") {
                 fill = expression === "laughing" ? palette.D : palette.S;
               } else if (state === "thinking") {
                 fill = palette.H;
-              } else if (expression === "shock") {
+              } else if (expression === "shock" || expression === "excited") {
                 fill = "#ffffff";
               }
             }
             if (cell === "M") {
-              if (isMouthOpen || expression === "laughing" || expression === "shock") {
+              if (isMouthOpen || expression === "laughing" || expression === "shock" || expression === "excited") {
                 fill = palette.O;
               } else {
                 fill = palette.D;
@@ -297,8 +299,8 @@ export default function PixelAvatar({
           })
         )}
 
-        {/* Inner mouth highlight pixel when speaking or laughing */}
-        {(isMouthOpen || expression === "laughing") && (
+        {/* Inner mouth highlight pixel when speaking, laughing, or excited */}
+        {(isMouthOpen || expression === "laughing" || expression === "excited") && (
           <rect x={7} y={8} width={1} height={1} fill={palette.H} opacity="0.55" />
         )}
 
@@ -356,6 +358,26 @@ export default function PixelAvatar({
           <>
             <rect x={5} y={5} width={3} height={3} fill={palette.D} />
             <rect x={5} y={6} width={2} height={2} fill={palette.S} />
+          </>
+        )}
+
+        {expression === "excited" && (
+          <>
+            <rect x={6} y={5} width={1} height={1} fill={palette.H} />
+            <rect x={9} y={5} width={1} height={1} fill={palette.H} />
+            <rect x={12} y={3} width={1} height={1} fill="#fde047" />
+          </>
+        )}
+
+        {expression === "distracted" && (
+          <>
+            {/* Eyes looking down at phone */}
+            <rect x={6} y={7} width={1} height={1} fill={palette.E} />
+            <rect x={9} y={7} width={1} height={1} fill={palette.E} />
+            {/* Pixel-art smartphone with bright scrolling feed */}
+            <rect x={12} y={9} width={3} height={5} fill="#09090b" />
+            <rect x={13} y={10} width={1} height={3} fill="#38bdf8" />
+            <rect x={13} y={11} width={1} height={1} fill="#f0ece4" />
           </>
         )}
       </svg>

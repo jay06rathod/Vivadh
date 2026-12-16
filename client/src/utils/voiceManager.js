@@ -18,6 +18,7 @@ const PERSONALITY_VOICE_MODS = {
   "meme-lord":               { rate: 0.06,  pitch: 0.06 },
   "moving-goalpost":         { rate: 0.04,  pitch: 0.01 },
   "sane-guy":                { rate: -0.02, pitch: -0.02, roundRateStep: -0.025, roundPitchStep: -0.02 },
+  "chronically-online":      { rate: 1.07 - 1.0, pitch: 1.11 - 1.0, playfulVariance: true },
 };
 
 const clampVoiceParam = (v) => Math.max(0.78, Math.min(1.28, v));
@@ -329,11 +330,14 @@ class DebateVoiceManager {
     const mod = next.personality ? PERSONALITY_VOICE_MODS[next.personality] : null;
     const roundStep = Math.max(0, (next.round || 1) - 1);
 
+    const playfulRateDelta = mod?.playfulVariance ? ((gen % 3) - 1) * 0.04 : 0;
+    const playfulPitchDelta = mod?.playfulVariance ? (gen % 2 === 0 ? 0.06 : -0.05) : 0;
+
     const rate = clampVoiceParam(
-      profile.rate + (mod?.rate || 0) + roundStep * (mod?.roundRateStep || 0)
+      profile.rate + (mod?.rate || 0) + roundStep * (mod?.roundRateStep || 0) + playfulRateDelta
     );
     const pitch = clampVoiceParam(
-      profile.pitch + (mod?.pitch || 0) + roundStep * (mod?.roundPitchStep || 0)
+      profile.pitch + (mod?.pitch || 0) + roundStep * (mod?.roundPitchStep || 0) + playfulPitchDelta
     );
 
     const utterance = new SpeechSynthesisUtterance(next.text);

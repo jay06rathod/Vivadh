@@ -214,7 +214,8 @@ test('Debate schema defines history and shareId indexes and classic mode default
 
 test('Internet Chaos validates mode and personality selections and preserves classic defaults', async () => {
   const { VALID_PERSONALITY_IDS } = require('../config/personalities');
-  assert.equal(VALID_PERSONALITY_IDS.length, 12);
+  assert.equal(VALID_PERSONALITY_IDS.length, 13);
+  assert.ok(VALID_PERSONALITY_IDS.includes('chronically-online'));
 
   const rBadMode = createMockRes();
   await debateController.startDebate(
@@ -252,8 +253,13 @@ test('Internet Chaos validates mode and personality selections and preserves cla
           topic: 'Pineapple on pizza',
           rounds: 3,
           mode: 'chaos',
-          roles: { llama: 'proposition', gemma: 'opposition' },
-          personalities: { llama: 'twitter-ragebaiter', gemma: 'baited-guy', extra: 'ignored' },
+          roles: { llama: 'proposition', gemma: 'opposition', deepseek: 'pragmatist' },
+          personalities: {
+            llama: 'twitter-ragebaiter',
+            gemma: 'baited-guy',
+            deepseek: 'chronically-online',
+            extra: 'ignored',
+          },
         },
         user: { _id: 'u1' },
       },
@@ -264,8 +270,16 @@ test('Internet Chaos validates mode and personality selections and preserves cla
     assert.deepEqual(createdDoc.personalities, {
       llama: 'twitter-ragebaiter',
       gemma: 'baited-guy',
+      deepseek: 'chronically-online',
     });
   } finally {
     Debate.create = origCreate;
   }
+
+  // Chronically Online triggers only fire when 67, 115, or Manchester United appear
+  assert.equal(debateController.getChronicallyOnlineTriggers('Normal debate about coffee vs tea.'), '');
+  assert.equal(debateController.getChronicallyOnlineTriggers('Score was 670 and 1150.'), '');
+  assert.match(debateController.getChronicallyOnlineTriggers('Wait, there were 67 people there!'), /6-7 joke/);
+  assert.match(debateController.getChronicallyOnlineTriggers('Remember the 115 figure.'), /115 charges/);
+  assert.match(debateController.getChronicallyOnlineTriggers('Even Manchester United plays better.'), /Manchester United/);
 });

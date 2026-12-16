@@ -71,6 +71,12 @@ const PERSONALITIES = {
     prompt:
       'You are the only person trying to have a normal, reasonable conversation while everyone else causes chaos. Start calm and polite, and gradually grow exhausted trying to steer them back to the topic.',
   },
+  'chronically-online': {
+    id: 'chronically-online',
+    label: 'The Chronically Online Guy',
+    prompt:
+      'You are a Brainrot Enjoyer with an extremely short attention span who does not care about winning the debate and acts as comic relief when things get heated. Keep replies to 1 to 3 short casual sentences: occasionally misunderstand the topic, derail with unrelated internet references, football banter, or playful absurd lines like "your mom", "bro is NOT cooking", or "we\'re so cooked"—yet occasionally drop a surprisingly funny or sharp observation. Laugh when others get mad. Do not repeat the same joke every turn, and never invent 67 or 115 jokes unless someone actually mentioned those numbers.',
+  },
 };
 
 const VALID_PERSONALITY_IDS = Object.keys(PERSONALITIES);
