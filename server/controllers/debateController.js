@@ -14,6 +14,13 @@ const groqModels = {
   deepseek: 'allam-2-7b',
 };
 
+const groqMaxTokens = {
+  llama:    450,
+  gemma:    450,
+  mixtral:  220,
+  deepseek: 220,
+};
+
 const modelLabels = {
   llama:    'Lumen',
   gemma:    'Cinder',
@@ -118,6 +125,7 @@ const callGroqModel = async (modelName, messages, systemPrompt, res) => {
   const stream = await groq.chat.completions.create({
     model: groqModels[modelName],
     messages: [{ role: 'system', content: systemPrompt }, ...messages],
+    max_tokens: groqMaxTokens[modelName] || 250,
     stream: true
   });
 
@@ -425,6 +433,7 @@ const endDebate = async (req, res) => {
 
     const completion = await groq.chat.completions.create({
       model: 'openai/gpt-oss-120b',
+      max_tokens: 500,
       messages: [
         { role: 'system', content: summarizerPrompt },
         { role: 'user', content: `Debate topic: "${debate.topic}"\n\nTranscript:\n${transcript}` }
