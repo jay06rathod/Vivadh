@@ -178,19 +178,47 @@ const runRound = async (req, res) => {
   try {
     const debate = await findOwnedDebate(debateId, req.user._id, res);
     if (!debate) return;
+    if (debate.status === 'completed') {
+      return res.status(400).json({ message: 'Debate has already ended' });
+    }
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
 
+    let clientDisconnected = false;
+    res.on('close', () => {
+      if (!res.writableEnded) clientDisconnected = true;
+    });
+
     const allModelIds = Object.keys(groqModels);
     const assignedModels = allModelIds.filter(
       (id) => debate.roles?.[id] && debate.roles[id] !== ''
     );
-    const models = assignedModels.length > 0 ? assignedModels : allModelIds;
+    const participants = assignedModels.length > 0 ? assignedModels : allModelIds;
+
+    // Avoid duplicate model turns when retrying a partially failed round
+    const roundMessages = debate.messages.filter((m) => m.round === roundNumber);
+    let completedSlice = roundMessages;
+    if (moderatorMessage) {
+      let lastModIdx = -1;
+      for (let i = roundMessages.length - 1; i >= 0; i--) {
+        if (roundMessages[i].modelId === 'user') {
+          lastModIdx = i;
+          break;
+        }
+      }
+      completedSlice = lastModIdx >= 0 ? roundMessages.slice(lastModIdx + 1) : [];
+    }
+    const alreadySpoke = new Set(
+      completedSlice.filter((m) => m.modelId !== 'user').map((m) => m.modelId)
+    );
+    const models = participants.filter((id) => !alreadySpoke.has(id));
+
     const currentRoundMessages = [];
 
     for (const modelName of models) {
+      if (clientDisconnected || res.writableEnded) break;
       const role = debate.roles?.[modelName];
       const systemPrompt = buildSystemPrompt(modelName, role, debate.topic, debate.tone);
 
@@ -225,11 +253,15 @@ const runRound = async (req, res) => {
       debate.messages.push(savedMsg);
       await debate.save();
 
-      res.write(`data: ${JSON.stringify({ type: 'model_end', modelId: modelName })}\n\n`);
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ type: 'model_end', modelId: modelName })}\n\n`);
+      }
     }
 
-    res.write(`data: ${JSON.stringify({ type: 'round_end', roundNumber })}\n\n`);
-    res.end();
+    if (!clientDisconnected && !res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ type: 'round_end', roundNumber })}\n\n`);
+      res.end();
+    }
 
   } catch (err) {
     console.error('runRound error:', err.message);
@@ -285,6 +317,9 @@ const addModeratorMessage = async (req, res) => {
   try {
     const debate = await findOwnedDebate(debateId, req.user._id, res);
     if (!debate) return;
+    if (debate.status === 'completed') {
+      return res.status(400).json({ message: 'Debate has already ended' });
+    }
 
     // BUG 3 FIX — was model:'user', schema uses modelId
     debate.messages.push({ modelId: 'user', role: 'moderator', content: content.trim(), round: roundNumber });
@@ -354,9 +389,13 @@ const getDebateHistory = async (req, res) => {
 
 const renameDebate = async (req, res) => {
   try {
+    const { title } = req.body;
+    if (typeof title !== 'string' || !title.trim()) {
+      return res.status(400).json({ message: 'Title cannot be empty' });
+    }
     const debate = await findOwnedDebate(req.params.id, req.user._id, res);
     if (!debate) return;
-    debate.title = req.body.title;
+    debate.title = title.trim().slice(0, 120);
     await debate.save();
     res.json({ message: 'Renamed', title: debate.title });
   } catch (err) {

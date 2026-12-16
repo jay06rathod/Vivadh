@@ -29,7 +29,7 @@ function MessageCard({ message, isPlaying, onToggleSpeak }) {
         <div className="flex items-center gap-2 mb-2 flex-wrap">
           <span className="text-sm font-medium text-[#f0ece4]">{meta.name}</span>
           <span className="text-xs text-[#444]">{meta.handle}</span>
-          {message.role && (
+          {message.role && message.role !== 'none' && (
             <span className="text-[10px] text-[#555] border border-[#2a2a2a] rounded px-1.5 py-0.5">
               {ROLE_LABELS[message.role] || message.role}
             </span>
@@ -116,22 +116,18 @@ export default function Debate() {
   const location = useLocation();
   const navigate = useNavigate();
   const { id } = useParams();
-  const { topic, roles = {}, tone, rounds = 5 } = location.state || {};
+  const { topic, roles = {}, tone, rounds } = location.state || {};
   const { authFetch, logout } = useAuth();
 
-  // console.log("useParams id:", id);
-  // console.log("location.state:", location.state);
-
-  // ← Refs at component level — not inside functions
   const topicRef = useRef(topic);
   const rolesRef = useRef(roles);
-  const roundsRef = useRef(rounds);
+  const roundsRef = useRef(rounds ?? 5);
 
   const [messages, setMessages] = useState([]);
   const [streamingModel, setStreamingModel] = useState(null);
   const [streamingContent, setStreamingContent] = useState("");
   const [currentRound, setCurrentRound] = useState(1);
-  const [_totalRounds, setTotalRounds] = useState(rounds);
+  const [totalRounds, setTotalRounds] = useState(rounds || 5);
   const [phase, setPhase] = useState("running");
   const [moderatorInput, setModeratorInput] = useState("");
   const [debateId, setDebateId] = useState(null);
@@ -235,7 +231,7 @@ export default function Debate() {
           const nonModeratorMessages = mapped.filter(m => m.type !== 'moderator');
           const lastRound = nonModeratorMessages.length > 0
             ? Math.max(...nonModeratorMessages.map(m => m.round))
-            : 0;
+            : 1;
           setCurrentRound(lastRound);
           setPhase("moderating");
         }
@@ -294,7 +290,7 @@ const handleFeedScroll = () => {
 
   // Use refs as fallback so resumed debates work after refresh
   const getActiveRoles = () => Object.keys(roles).length > 0 ? roles : rolesRef.current;
-  const getActiveRounds = () => rounds > 0 ? rounds : roundsRef.current;
+  const getActiveRounds = () => rounds || totalRounds || roundsRef.current;
 
   const streamRoundRequest = async (dId, payload, fallbackPhase, onRoundEnd) => {
     const activeRoles = getActiveRoles();

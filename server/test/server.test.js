@@ -166,6 +166,40 @@ test('debateController validates inputs and enforces ownership across :id endpoi
     const rShare = createMockRes();
     await debateController.shareDebate({ params: { id: '507f1f77bcf86cd799439012' }, user: caller }, rShare);
     assert.equal(rShare.statusCode, 403);
+
+    // Completed debates reject new rounds and moderator messages
+    Debate.findById = async () => ({ _id: '507f1f77bcf86cd799439012', user: caller._id, status: 'completed', messages: [] });
+    const rClosedRound = createMockRes();
+    await debateController.runRound({ params: { id: '507f1f77bcf86cd799439012' }, body: { round: 2 }, user: caller }, rClosedRound);
+    assert.equal(rClosedRound.statusCode, 400);
+
+    const rClosedMod = createMockRes();
+    await debateController.addModeratorMessage({ params: { id: '507f1f77bcf86cd799439012' }, body: { content: 'hi', roundNumber: 2 }, user: caller }, rClosedMod);
+    assert.equal(rClosedMod.statusCode, 400);
+
+    // renameDebate rejects empty/non-string titles
+    const rBadTitle = createMockRes();
+    await debateController.renameDebate({ params: { id: '507f1f77bcf86cd799439012' }, body: { title: '   ' }, user: caller }, rBadTitle);
+    assert.equal(rBadTitle.statusCode, 400);
+
+    // runRound skips models that already completed that round without duplicating
+    let saved = false;
+    Debate.findById = async () => ({
+      _id: '507f1f77bcf86cd799439012',
+      user: caller._id,
+      status: 'ongoing',
+      roles: { llama: 'proposition', gemma: 'opposition' },
+      messages: [
+        { modelId: 'llama', role: 'proposition', content: 'already argued', round: 1 },
+        { modelId: 'gemma', role: 'opposition', content: 'already countered', round: 1 },
+      ],
+      save: async () => { saved = true; },
+    });
+    const rRetry = createMockRes();
+    rRetry.on = () => {};
+    await debateController.runRound({ params: { id: '507f1f77bcf86cd799439012' }, body: { round: 1 }, user: caller }, rRetry);
+    assert.equal(rRetry.writableEnded, true);
+    assert.equal(saved, false);
   } finally {
     Debate.findById = originalFindById;
   }
