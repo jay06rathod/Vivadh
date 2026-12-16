@@ -618,11 +618,14 @@ export default function Debate() {
       <main
         ref={feedRef}
         onScroll={handleFeedScroll}
-        className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 sm:py-6 flex flex-col gap-4 pb-36"
+        className={`flex-1 overflow-y-auto px-3 sm:px-5 py-4 sm:py-6 ${
+          phase === "ended" && !streamError ? "pb-10" : "pb-32"
+        }`}
       >
+        <div className="w-full max-w-4xl mx-auto flex flex-col gap-4">
         {/* Mobile Topic Banner */}
         {displayTopic && (
-          <div className="sm:hidden max-w-4xl mx-auto w-full px-1">
+          <div className="sm:hidden w-full px-1">
             <p className="text-xs text-[#888] truncate">{displayTopic}</p>
           </div>
         )}
@@ -722,9 +725,11 @@ export default function Debate() {
             ↑ TOP
           </button>
         )}
+        </div>
       </main>
 
       {/* Fixed Bottom Moderator Command Bar */}
+      {(phase !== "ended" || Boolean(streamError)) && (
       <footer className="fixed bottom-0 left-0 right-0 bg-[#0a0a0c]/95 backdrop-blur-sm border-t border-[#19191f] px-4 py-3 z-30">
         <div className="max-w-4xl mx-auto flex flex-col gap-2">
           {streamError && (
@@ -823,6 +828,7 @@ export default function Debate() {
           )}
         </div>
       </footer>
+      )}
 
       <style>{`
         @keyframes fadeUp {

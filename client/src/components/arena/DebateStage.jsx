@@ -19,7 +19,7 @@ export default function DebateStage({
   return (
     <section
       aria-label="Debate Arena Stage"
-      className="w-full max-w-4xl mx-auto rounded-2xl border border-[#1f1f24] bg-[#0d0d10] p-3 sm:p-4 pixel-frame relative overflow-hidden"
+      className="w-full max-w-4xl mx-auto flex-shrink-0 rounded-2xl border border-[#1f1f24] bg-[#0d0d10] p-3 sm:p-4 pixel-frame relative overflow-hidden"
     >
       {/* Subtle pixel stage floor line */}
       <div
