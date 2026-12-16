@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { MODEL_META, ROLE_LABELS } from "../config/models";
+import { PERSONALITY_META } from "../config/personalities";
 import { apiUrl } from "../utils/api";
 import PixelAvatar from "../components/arena/PixelAvatar";
 
@@ -84,6 +85,7 @@ export default function SharedDebate() {
 
     const meta = MODEL_META[msg.modelId];
     if (!meta) return;
+    const personalityInfo = msg.personality ? PERSONALITY_META[msg.personality] : null;
 
     rendered.push(
       <div key={i} className="flex gap-3">
@@ -95,6 +97,11 @@ export default function SharedDebate() {
             {msg.role && msg.role !== 'none' && (
               <span className="text-[10px] text-[#555] border border-[#2a2a2a] rounded px-1.5 py-0.5">
                 {ROLE_LABELS[msg.role] || msg.role}
+              </span>
+            )}
+            {personalityInfo && (
+              <span className="text-[10px] text-[#fb923c] border border-[#4a2614] bg-[#1d110a] rounded px-1.5 py-0.5">
+                {personalityInfo.label}
               </span>
             )}
             <span className="text-[10px] text-[#333] ml-auto">Round {msg.round}</span>
@@ -113,9 +120,16 @@ export default function SharedDebate() {
       </div>
 
       <div className="max-w-2xl mx-auto px-4 py-8 flex flex-col gap-6">
-        <div>
-          <p className="text-[11px] text-[#444] tracking-widest uppercase mb-2">Debate</p>
-          <h1 className="font-['Syne'] text-xl font-bold text-[#f0ece4]">{debate.title || debate.topic}</h1>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <p className="text-[11px] text-[#444] tracking-widest uppercase mb-2">Debate</p>
+            <h1 className="font-['Syne'] text-xl font-bold text-[#f0ece4]">{debate.title || debate.topic}</h1>
+          </div>
+          {debate.mode === 'chaos' && (
+            <span className="font-pixel text-[9px] text-[#fb923c] border border-[#4a2614] bg-[#1d110a] rounded-lg px-2.5 py-1">
+              INTERNET CHAOS · FICTIONAL ENTERTAINMENT
+            </span>
+          )}
         </div>
 
         <div className="flex flex-col gap-4">{rendered}</div>

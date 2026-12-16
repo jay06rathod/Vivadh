@@ -205,8 +205,67 @@ test('debateController validates inputs and enforces ownership across :id endpoi
   }
 });
 
-test('Debate schema defines history and shareId indexes', () => {
+test('Debate schema defines history and shareId indexes and classic mode default', () => {
   const indexes = Debate.schema.indexes();
   assert.ok(indexes.some(([fields]) => fields.user === 1 && fields.pinned === -1 && fields.createdAt === -1));
   assert.ok(indexes.some(([fields, opts]) => fields.shareId === 1 && opts.sparse === true));
+  assert.equal(Debate.schema.path('mode').options.default, 'classic');
+});
+
+test('Internet Chaos validates mode and personality selections and preserves classic defaults', async () => {
+  const { VALID_PERSONALITY_IDS } = require('../config/personalities');
+  assert.equal(VALID_PERSONALITY_IDS.length, 12);
+
+  const rBadMode = createMockRes();
+  await debateController.startDebate(
+    { body: { topic: 'Pineapple on pizza', rounds: 3, mode: 'invalid-mode' }, user: { _id: 'u1' } },
+    rBadMode
+  );
+  assert.equal(rBadMode.statusCode, 400);
+
+  const rBadPers = createMockRes();
+  await debateController.startDebate(
+    {
+      body: {
+        topic: 'Pineapple on pizza',
+        rounds: 3,
+        mode: 'chaos',
+        personalities: { llama: 'made-up-persona' },
+      },
+      user: { _id: 'u1' },
+    },
+    rBadPers
+  );
+  assert.equal(rBadPers.statusCode, 400);
+
+  const origCreate = Debate.create;
+  try {
+    let createdDoc = null;
+    Debate.create = async (doc) => {
+      createdDoc = doc;
+      return { _id: 'debate-chaos-1' };
+    };
+    const rOk = createMockRes();
+    await debateController.startDebate(
+      {
+        body: {
+          topic: 'Pineapple on pizza',
+          rounds: 3,
+          mode: 'chaos',
+          roles: { llama: 'proposition', gemma: 'opposition' },
+          personalities: { llama: 'twitter-ragebaiter', gemma: 'baited-guy', extra: 'ignored' },
+        },
+        user: { _id: 'u1' },
+      },
+      rOk
+    );
+    assert.equal(rOk.statusCode, 201);
+    assert.equal(createdDoc.mode, 'chaos');
+    assert.deepEqual(createdDoc.personalities, {
+      llama: 'twitter-ragebaiter',
+      gemma: 'baited-guy',
+    });
+  } finally {
+    Debate.create = origCreate;
+  }
 });

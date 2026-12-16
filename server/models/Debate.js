@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const messageSchema = new mongoose.Schema({
   modelId: String,
   role: String,
+  personality: String,
   content: String,
   round: Number
 });
@@ -26,7 +27,18 @@ const debateSchema = new mongoose.Schema({
     type: String,
     enum: ['formal', 'aggressive', 'socratic', 'satirical'],
   },
+  mode: {
+    type: String,
+    enum: ['classic', 'chaos'],
+    default: 'classic',
+  },
   roles: {
+    llama: String,
+    gemma: String,
+    mixtral: String,
+    deepseek: String
+  },
+  personalities: {
     llama: String,
     gemma: String,
     mixtral: String,

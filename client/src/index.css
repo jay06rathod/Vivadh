@@ -119,6 +119,16 @@ body {
   animation: pixelReact 0.45s steps(3, end);
 }
 
+@keyframes pixelShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2px); }
+  75% { transform: translateX(2px); }
+}
+
+.animate-pixel-shake {
+  animation: pixelShake 0.35s steps(2, end) 2;
+}
+
 .animate-pixel-dot-1 { animation: pixelDot 1.2s infinite 0s; }
 .animate-pixel-dot-2 { animation: pixelDot 1.2s infinite 0.25s; }
 .animate-pixel-dot-3 { animation: pixelDot 1.2s infinite 0.5s; }
@@ -127,6 +137,7 @@ body {
   .animate-pixel-bob,
   .animate-pixel-speak,
   .animate-pixel-react,
+  .animate-pixel-shake,
   .animate-pixel-dot-1,
   .animate-pixel-dot-2,
   .animate-pixel-dot-3 {

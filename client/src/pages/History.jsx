@@ -63,6 +63,11 @@ function DebateCard({ debate, onClick, menuOpen, setMenuOpen, onRename, onPin, o
             </p>
           )}
           <div className="flex items-center gap-2 flex-shrink-0">
+            {debate.mode === 'chaos' && (
+              <span className="font-pixel text-[9px] text-[#fb923c] border border-[#4a2614] bg-[#1d110a] rounded px-1.5 py-1">
+                CHAOS
+              </span>
+            )}
             <button
               onClick={e => { e.stopPropagation(); setMenuOpen(isMenuOpen ? null : debate._id); }}
               aria-label="Debate actions"

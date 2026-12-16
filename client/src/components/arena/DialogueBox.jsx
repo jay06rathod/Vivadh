@@ -1,9 +1,13 @@
 import PixelAvatar from "./PixelAvatar";
 import { MODEL_META, ROLE_LABELS } from "../../config/models";
+import { PERSONALITY_META } from "../../config/personalities";
 
 export default function DialogueBox({
+  mode = "classic",
   speakerId,
   speakerRole,
+  speakerPersonality,
+  speakerExpression,
   speakerRound,
   subtitleText,
   isStreaming,
@@ -20,6 +24,7 @@ export default function DialogueBox({
   canReplay,
 }) {
   const isModerator = speakerId === "user";
+  const personalityInfo = mode === "chaos" && speakerPersonality ? PERSONALITY_META[speakerPersonality] : null;
   const meta = isModerator
     ? { character: "Moderator", name: "You", color: "#f0ece4", bg: "#1c1c20", border: "#333" }
     : MODEL_META[speakerId] || null;
@@ -37,6 +42,7 @@ export default function DialogueBox({
               <PixelAvatar
                 modelId={speakerId}
                 state={voiceState.isSpeaking || isStreaming ? "speaking" : "idle"}
+                expression={speakerExpression || null}
                 mouthOpen={voiceState.mouthOpen}
                 size={30}
               />
@@ -54,6 +60,11 @@ export default function DialogueBox({
               {speakerRole && speakerRole !== "none" && !isModerator && (
                 <span className="text-[10px] text-[#aaa] border border-[#2a2a32] bg-[#16161b] rounded px-1.5 py-0.5">
                   {ROLE_LABELS[speakerRole] || speakerRole}
+                </span>
+              )}
+              {personalityInfo && !isModerator && (
+                <span className="text-[10px] text-[#fb923c] border border-[#4a2614] bg-[#1d110a] rounded px-1.5 py-0.5">
+                  {personalityInfo.label}
                 </span>
               )}
               {speakerRound ? (

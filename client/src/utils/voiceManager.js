@@ -1,9 +1,26 @@
 const CHARACTER_VOICE_PROFILES = {
-  llama:    { rate: 0.99, pitch: 0.95, preferFemale: false },
-  gemma:    { rate: 1.07, pitch: 1.08, preferFemale: true },
-  mixtral:  { rate: 0.97, pitch: 1.03, preferFemale: true },
-  deepseek: { rate: 0.94, pitch: 0.88, preferFemale: false },
+  llama:    { rate: 0.99, pitch: 0.95 },
+  gemma:    { rate: 1.07, pitch: 1.08 },
+  mixtral:  { rate: 0.97, pitch: 1.03 },
+  deepseek: { rate: 0.94, pitch: 0.88 },
 };
+
+const PERSONALITY_VOICE_MODS = {
+  "twitter-ragebaiter":      { rate: -0.03, pitch: -0.05 },
+  "baited-guy":              { rate: 0.04,  pitch: 0.06,  roundRateStep: 0.035 },
+  "instagram-scholar":       { rate: 0.07,  pitch: 0.09 },
+  "propaganda-victim":       { rate: 0.02,  pitch: -0.02 },
+  "reddit-intellectual":     { rate: -0.07, pitch: -0.03 },
+  "confidently-wrong":       { rate: 0.03,  pitch: 0.02 },
+  "conspiracy-theorist":     { rate: 0.05,  pitch: 0.03 },
+  "professional-contrarian": { rate: 0.01,  pitch: 0.04 },
+  "whataboutism-expert":     { rate: 0.05,  pitch: 0.03 },
+  "meme-lord":               { rate: 0.06,  pitch: 0.06 },
+  "moving-goalpost":         { rate: 0.04,  pitch: 0.01 },
+  "sane-guy":                { rate: -0.02, pitch: -0.02, roundRateStep: -0.025, roundPitchStep: -0.02 },
+};
+
+const clampVoiceParam = (v) => Math.max(0.78, Math.min(1.28, v));
 
 const CHARACTER_ORDER = ["llama", "gemma", "mixtral", "deepseek"];
 
@@ -246,11 +263,11 @@ class DebateVoiceManager {
     });
   }
 
-  enqueue({ modelId, text, key }) {
+  enqueue({ modelId, text, key, personality = null, round = 1 }) {
     if (!this.supported || !text || !text.trim()) return;
     if (!this.state.autoPlay || this.state.muted) return;
 
-    this.queue.push({ modelId, text: text.trim(), key: key ?? null });
+    this.queue.push({ modelId, text: text.trim(), key: key ?? null, personality, round });
     this._emit({ lastError: "" });
 
     if (!this.currentItem && !this.state.autoplayBlocked) {
@@ -258,7 +275,7 @@ class DebateVoiceManager {
     }
   }
 
-  replay({ modelId, text, key }) {
+  replay({ modelId, text, key, personality = null, round = 1 }) {
     if (!this.supported || !text || !text.trim()) return;
     this.stopAll();
 
@@ -267,7 +284,7 @@ class DebateVoiceManager {
     const parts = [...sentences, ...(remainder ? [remainder] : [])];
     if (parts.length === 0) parts.push(text.trim());
 
-    this.queue = parts.map((part) => ({ modelId, text: part, key: key ?? null }));
+    this.queue = parts.map((part) => ({ modelId, text: part, key: key ?? null, personality, round }));
     this._emit({ muted: false, autoplayBlocked: false, lastError: "" });
     this._playNext();
   }
@@ -309,11 +326,20 @@ class DebateVoiceManager {
     this.currentItem = next;
     const gen = ++this.generation;
     const profile = CHARACTER_VOICE_PROFILES[next.modelId] || { rate: 1.0, pitch: 1.0 };
+    const mod = next.personality ? PERSONALITY_VOICE_MODS[next.personality] : null;
+    const roundStep = Math.max(0, (next.round || 1) - 1);
+
+    const rate = clampVoiceParam(
+      profile.rate + (mod?.rate || 0) + roundStep * (mod?.roundRateStep || 0)
+    );
+    const pitch = clampVoiceParam(
+      profile.pitch + (mod?.pitch || 0) + roundStep * (mod?.roundPitchStep || 0)
+    );
 
     const utterance = new SpeechSynthesisUtterance(next.text);
     utterance.lang = "en-US";
-    utterance.rate = profile.rate;
-    utterance.pitch = profile.pitch;
+    utterance.rate = rate;
+    utterance.pitch = pitch;
     utterance.volume = this.state.volume;
     if (this.voiceMap[next.modelId]) {
       utterance.voice = this.voiceMap[next.modelId];

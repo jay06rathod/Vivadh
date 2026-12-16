@@ -1,5 +1,6 @@
 import PixelAvatar from "./PixelAvatar";
 import { MODEL_META, ROLE_LABELS } from "../../config/models";
+import { PERSONALITY_META } from "../../config/personalities";
 
 export default function TranscriptPanel({
   messages,
@@ -45,6 +46,7 @@ export default function TranscriptPanel({
 
     const meta = MODEL_META[msg.modelId];
     if (!meta) return;
+    const personalityInfo = msg.personality ? PERSONALITY_META[msg.personality] : null;
     const active = isSpeaking && playingKey === i;
 
     rows.push(
@@ -65,6 +67,11 @@ export default function TranscriptPanel({
             {msg.role && msg.role !== "none" && (
               <span className="text-[10px] text-[#999] border border-[#2a2a32] rounded px-1.5 py-0.5">
                 {ROLE_LABELS[msg.role] || msg.role}
+              </span>
+            )}
+            {personalityInfo && (
+              <span className="text-[10px] text-[#fb923c] border border-[#4a2614] bg-[#1d110a] rounded px-1.5 py-0.5">
+                {personalityInfo.label}
               </span>
             )}
             <span className="text-[10px] text-[#666] ml-auto">Round {msg.round}</span>

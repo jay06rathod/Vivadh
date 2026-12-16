@@ -84,7 +84,7 @@ const SPRITES = {
     "...OPSSMMSSPO...",
     "...OOTTTTTTTOO..",
     "..OOTTTCCCTTTO..",
-    "..OCCCCTTCCCCO..",
+    "..OCCCCTTTCCCO..",
     "..OCCCCCCCCCCO..",
     "..OCCCOOOCCCCO..",
     "..OCCCCCCCCCCO..",
@@ -146,6 +146,18 @@ const SPRITES = {
   ],
 };
 
+const EXPRESSION_BADGE = {
+  smug: "¬‿¬",
+  angry: "!!",
+  confused: "?",
+  eyeroll: "🙄",
+  facepalm: "🤦",
+  laughing: "HA",
+  shock: "?!",
+  frustrated: "💢",
+  suspicious: "👀",
+};
+
 function useReducedMotion() {
   const [reduced, setReduced] = useState(() =>
     typeof window !== "undefined" && window.matchMedia
@@ -167,6 +179,7 @@ function useReducedMotion() {
 export default function PixelAvatar({
   modelId = "llama",
   state = "idle", // "idle" | "thinking" | "speaking" | "listening" | "reacting" | "waiting"
+  expression = null, // "smug" | "angry" | "confused" | "eyeroll" | "facepalm" | "laughing" | "shock" | "frustrated" | "suspicious"
   mouthOpen = false,
   reaction = null,
   size = 64,
@@ -179,7 +192,7 @@ export default function PixelAvatar({
   const [blink, setBlink] = useState(false);
   const [autoMouth, setAutoMouth] = useState(false);
 
-  // Periodic natural blink in non-speaking states
+  // Periodic natural blink in non-thinking states
   useEffect(() => {
     if (reducedMotion || state === "thinking") return;
     let resetTimer;
@@ -203,18 +216,23 @@ export default function PixelAvatar({
   }, [reducedMotion, state]);
 
   const isMouthOpen = state === "speaking" && !reducedMotion && (mouthOpen || autoMouth);
-  const isBlinking = blink && !reducedMotion;
+  const isBlinking = blink && !reducedMotion && !expression;
 
+  const isShakeExpression = expression === "angry" || expression === "frustrated" || expression === "shock";
   const motionClass =
     reducedMotion
       ? ""
       : state === "speaking"
       ? "animate-pixel-speak"
+      : state === "reacting" && isShakeExpression
+      ? "animate-pixel-shake"
       : state === "reacting"
       ? "animate-pixel-react"
       : state === "idle" || state === "listening"
       ? "animate-pixel-bob"
       : "";
+
+  const badgeText = reaction || (state === "reacting" && expression ? EXPRESSION_BADGE[expression] : null);
 
   return (
     <div
@@ -233,14 +251,14 @@ export default function PixelAvatar({
         </div>
       )}
 
-      {/* Reaction Pop-in */}
-      {reaction && (
+      {/* Reaction / Expression Pop-in */}
+      {badgeText && (
         <div
           className="absolute -top-3 -right-1 px-1.5 py-0.5 bg-[#151518] border font-pixel text-[9px] font-bold leading-none rounded"
           style={{ borderColor: palette.P, color: palette.H }}
           aria-hidden="true"
         >
-          {reaction}
+          {badgeText}
         </div>
       )}
 
@@ -251,7 +269,7 @@ export default function PixelAvatar({
         shapeRendering="crispEdges"
         className="pixel-sprite"
         role="img"
-        aria-label={`${modelId} character avatar (${state})`}
+        aria-label={`${modelId} character avatar (${state}${expression ? `, ${expression}` : ""})`}
       >
         {grid.map((row, y) =>
           Array.from(row).map((cell, x) => {
@@ -259,23 +277,86 @@ export default function PixelAvatar({
 
             let fill = palette[cell];
             if (cell === "E") {
-              if (isBlinking) {
-                fill = palette.S;
+              if (isBlinking || expression === "eyeroll" || expression === "laughing") {
+                fill = expression === "laughing" ? palette.D : palette.S;
               } else if (state === "thinking") {
                 fill = palette.H;
+              } else if (expression === "shock") {
+                fill = "#ffffff";
               }
             }
             if (cell === "M") {
-              fill = isMouthOpen ? palette.O : palette.D;
+              if (isMouthOpen || expression === "laughing" || expression === "shock") {
+                fill = palette.O;
+              } else {
+                fill = palette.D;
+              }
             }
 
             return <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={fill} />;
           })
         )}
 
-        {/* Inner mouth highlight pixel when speaking */}
-        {isMouthOpen && (
+        {/* Inner mouth highlight pixel when speaking or laughing */}
+        {(isMouthOpen || expression === "laughing") && (
           <rect x={7} y={8} width={1} height={1} fill={palette.H} opacity="0.55" />
+        )}
+
+        {/* Lightweight expression pixel overlays */}
+        {expression === "smug" && (
+          <>
+            <rect x={6} y={5} width={1} height={1} fill={palette.D} />
+            <rect x={9} y={5} width={1} height={1} fill={palette.D} />
+            <rect x={9} y={7} width={1} height={1} fill={palette.O} />
+          </>
+        )}
+
+        {(expression === "angry" || expression === "frustrated") && (
+          <>
+            <rect x={6} y={5} width={1} height={1} fill="#ef4444" />
+            <rect x={9} y={5} width={1} height={1} fill="#ef4444" />
+            {expression === "frustrated" && (
+              <rect x={11} y={4} width={1} height={1} fill="#fb923c" />
+            )}
+          </>
+        )}
+
+        {expression === "eyeroll" && (
+          <>
+            <rect x={6} y={5} width={1} height={1} fill={palette.E} />
+            <rect x={9} y={5} width={1} height={1} fill={palette.E} />
+          </>
+        )}
+
+        {expression === "suspicious" && (
+          <>
+            <rect x={7} y={6} width={1} height={1} fill={palette.E} />
+            <rect x={10} y={6} width={1} height={1} fill={palette.E} />
+            <rect x={6} y={5} width={2} height={1} fill={palette.D} />
+            <rect x={9} y={5} width={2} height={1} fill={palette.D} />
+          </>
+        )}
+
+        {expression === "confused" && (
+          <>
+            <rect x={6} y={5} width={1} height={1} fill={palette.H} />
+            <rect x={9} y={6} width={1} height={1} fill={palette.E} />
+            <rect x={8} y={8} width={1} height={1} fill={palette.S} />
+          </>
+        )}
+
+        {expression === "shock" && (
+          <>
+            <rect x={6} y={5} width={1} height={1} fill="#ffffff" />
+            <rect x={9} y={5} width={1} height={1} fill="#ffffff" />
+          </>
+        )}
+
+        {expression === "facepalm" && (
+          <>
+            <rect x={5} y={5} width={3} height={3} fill={palette.D} />
+            <rect x={5} y={6} width={2} height={2} fill={palette.S} />
+          </>
         )}
       </svg>
     </div>

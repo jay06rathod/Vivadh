@@ -1,15 +1,19 @@
 import PixelAvatar from "./PixelAvatar";
 import { MODEL_META, ROLE_LABELS } from "../../config/models";
+import { PERSONALITY_META } from "../../config/personalities";
 
 const PARTICIPANT_IDS = ["llama", "gemma", "mixtral", "deepseek"];
 
 export default function DebateStage({
+  mode = "classic",
   roles = {},
+  personalities = {},
   activeSpeakerId,
   isThinking,
   isSpeaking,
   mouthOpen,
   reactions = {},
+  expressions = {},
   phase,
   onSelectSpeaker,
 }) {
@@ -32,6 +36,8 @@ export default function DebateStage({
           const meta = MODEL_META[id];
           const isParticipant = activeSet.has(id);
           const role = roles[id];
+          const personalityId = mode === "chaos" ? personalities[id] : "";
+          const personalityInfo = personalityId ? PERSONALITY_META[personalityId] : null;
           const isCurrentSpeaker = activeSpeakerId === id;
 
           let avatarState = "idle";
@@ -102,13 +108,14 @@ export default function DebateStage({
                 <PixelAvatar
                   modelId={id}
                   state={avatarState}
+                  expression={expressions[id] || null}
                   mouthOpen={isCurrentSpeaker ? mouthOpen : false}
                   reaction={reactions[id] || null}
                   size={60}
                 />
               </div>
 
-              {/* Character Name + Model */}
+              {/* Character Name + Model + Personality */}
               <div className="mt-1.5 w-full">
                 <p
                   className="font-pixel text-xs font-bold truncate"
@@ -116,9 +123,15 @@ export default function DebateStage({
                 >
                   {meta.character}
                 </p>
-                <p className="text-[10px] text-[#666] truncate">
-                  {meta.name}
-                </p>
+                {personalityInfo ? (
+                  <p className="text-[10px] text-[#fb923c] truncate" title={personalityInfo.description}>
+                    {personalityInfo.label}
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-[#666] truncate">
+                    {meta.name}
+                  </p>
+                )}
               </div>
             </button>
           );

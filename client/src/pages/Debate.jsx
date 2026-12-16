@@ -7,10 +7,22 @@ import DebateStage from '../components/arena/DebateStage';
 import DialogueBox from '../components/arena/DialogueBox';
 import TranscriptPanel from '../components/arena/TranscriptPanel';
 import { MODEL_META } from '../config/models';
+import { PERSONALITY_META } from '../config/personalities';
 import { useDebateVoice } from '../hooks/useDebateVoice';
 import { extractCompleteSentences } from '../utils/voiceManager';
 
 const REACTION_SYMBOLS = ["!", "?", "✓", "⚡"];
+
+const getSpeakerExpression = (personalityId, round = 1) => {
+  if (!personalityId) return null;
+  if (personalityId === "baited-guy") {
+    return round >= 3 ? "frustrated" : round === 2 ? "angry" : "shock";
+  }
+  if (personalityId === "sane-guy") {
+    return round >= 3 ? "facepalm" : round === 2 ? "frustrated" : "confused";
+  }
+  return PERSONALITY_META[personalityId]?.speakExpression || null;
+};
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -22,7 +34,7 @@ export default function Debate() {
   const location = useLocation();
   const navigate = useNavigate();
   const { id } = useParams();
-  const { topic, roles = {}, tone, rounds } = location.state || {};
+  const { topic, mode = "classic", roles = {}, personalities = {}, tone, rounds } = location.state || {};
   const { authFetch, logout } = useAuth();
 
   const {
@@ -40,10 +52,14 @@ export default function Debate() {
   } = useDebateVoice();
 
   const topicRef = useRef(topic);
+  const modeRef = useRef(mode);
   const rolesRef = useRef(roles);
+  const personalitiesRef = useRef(personalities);
   const roundsRef = useRef(rounds ?? 5);
 
   const [messages, setMessages] = useState([]);
+  const [debateMode, setDebateMode] = useState(mode);
+  const [debatePersonalities, setDebatePersonalities] = useState(personalities);
   const [streamingModel, setStreamingModel] = useState(null);
   const [streamingContent, setStreamingContent] = useState("");
   const [streamingKey, setStreamingKey] = useState(null);
@@ -62,6 +78,7 @@ export default function Debate() {
   const [showTranscript, setShowTranscript] = useState(false);
   const [focusedMessageIndex, setFocusedMessageIndex] = useState(null);
   const [reactions, setReactions] = useState({});
+  const [reactExpressions, setReactExpressions] = useState({});
 
   const feedRef = useRef(null);
   const inputRef = useRef(null);
@@ -94,6 +111,7 @@ export default function Debate() {
       setFailedAction(null);
       setFocusedMessageIndex(null);
       setReactions({});
+      setReactExpressions({});
       loadExistingDebateRef.current?.(id);
     } else {
       navigate("/setup");
@@ -113,10 +131,19 @@ export default function Debate() {
   }, [messages, streamingContent, showTranscript]);
 
   const getActiveRoles = () => (Object.keys(roles).length > 0 ? roles : rolesRef.current);
+  const getActivePersonalities = () =>
+    Object.keys(personalities).length > 0
+      ? personalities
+      : Object.keys(debatePersonalities).length > 0
+      ? debatePersonalities
+      : personalitiesRef.current;
+  const getActiveMode = () => debateMode || modeRef.current || "classic";
   const getActiveRounds = () => rounds || totalRounds || roundsRef.current;
 
   const triggerReaction = (speakerId) => {
     const activeRoles = getActiveRoles();
+    const activePersonalities = getActivePersonalities();
+    const activeMode = getActiveMode();
     const candidates = Object.keys(MODEL_META).filter(
       (m) => m !== speakerId && (!Object.keys(activeRoles).length || activeRoles[m])
     );
@@ -124,9 +151,16 @@ export default function Debate() {
 
     const reactor = candidates[Math.floor(Math.random() * candidates.length)];
     const symbol = REACTION_SYMBOLS[Math.floor(Math.random() * REACTION_SYMBOLS.length)];
+    const persId = activeMode === "chaos" ? activePersonalities[reactor] : null;
+    const reactExp = persId ? PERSONALITY_META[persId]?.reactExpression || null : null;
+
     clearTimeout(reactionTimerRef.current);
     setReactions({ [reactor]: symbol });
-    reactionTimerRef.current = setTimeout(() => setReactions({}), 1100);
+    setReactExpressions(reactExp ? { [reactor]: reactExp } : {});
+    reactionTimerRef.current = setTimeout(() => {
+      setReactions({});
+      setReactExpressions({});
+    }, 1200);
   };
 
   const loadExistingDebate = async (targetDebateId) => {
@@ -143,9 +177,13 @@ export default function Debate() {
       setDebateId(debate._id);
       setDisplayTopic(debate.topic);
       setTotalRounds(debate.rounds);
+      setDebateMode(debate.mode || "classic");
+      setDebatePersonalities(debate.personalities || {});
 
       topicRef.current = debate.topic;
+      modeRef.current = debate.mode || "classic";
       rolesRef.current = debate.roles || {};
+      personalitiesRef.current = debate.personalities || {};
       roundsRef.current = debate.rounds;
 
       const mapped = debate.messages.map((m) => {
@@ -155,6 +193,7 @@ export default function Debate() {
         return {
           modelId: m.modelId,
           role: m.role,
+          personality: m.personality || "",
           round: m.round,
           content: m.content,
         };
@@ -189,7 +228,7 @@ export default function Debate() {
     try {
       const res = await authFetch("/api/debate/start", {
         method: "POST",
-        body: JSON.stringify({ topic, roles, tone, rounds }),
+        body: JSON.stringify({ topic, mode, roles, personalities, tone, rounds }),
       });
       if (!res) return;
       if (!res.ok) {
@@ -201,9 +240,11 @@ export default function Debate() {
       const data = await res.json();
       setDebateId(data.debateId);
       setDisplayTopic(topic);
+      setDebateMode(mode);
+      setDebatePersonalities(personalities);
 
       window.history.replaceState(
-        { topic, roles, tone, rounds },
+        { topic, mode, roles, personalities, tone, rounds },
         '',
         `/debate/${data.debateId}`
       );
@@ -227,6 +268,8 @@ export default function Debate() {
 
   const streamRoundRequest = async (dId, payload, fallbackPhase, retryDescriptor, onRoundEnd) => {
     const activeRoles = getActiveRoles();
+    const activePersonalities = getActivePersonalities();
+    const activeMode = getActiveMode();
     activeControllerRef.current?.abort();
     const controller = new AbortController();
     activeControllerRef.current = controller;
@@ -256,7 +299,7 @@ export default function Debate() {
       const decoder = new TextDecoder();
       let buffer = "";
       let receivedRoundEnd = false;
-      const state = { modelId: null, role: "", text: "", key: null };
+      const state = { modelId: null, role: "", personality: "", text: "", key: null };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -276,10 +319,14 @@ export default function Debate() {
               const nextKey = messagesCountRef.current;
               state.modelId = event.modelId;
               state.role = activeRoles[event.modelId] || "";
+              state.personality =
+                event.personality ||
+                (activeMode === "chaos" ? activePersonalities[event.modelId] || "" : "");
               state.text = "";
               state.key = nextKey;
               sentenceBufferRef.current = "";
               setReactions({});
+              setReactExpressions({});
               setStreamingModel(event.modelId);
               setStreamingKey(nextKey);
               setStreamingContent("");
@@ -293,22 +340,36 @@ export default function Debate() {
               const { sentences, remainder } = extractCompleteSentences(sentenceBufferRef.current);
               sentenceBufferRef.current = remainder;
               for (const sentence of sentences) {
-                enqueue({ modelId: state.modelId, text: sentence, key: state.key });
+                enqueue({
+                  modelId: state.modelId,
+                  text: sentence,
+                  key: state.key,
+                  personality: state.personality,
+                  round: payload.round,
+                });
               }
             }
 
             if (event.type === "model_end") {
               const savedId = state.modelId;
               const savedRole = state.role;
+              const savedPersonality = state.personality;
               const savedText = state.text;
               const tail = sentenceBufferRef.current.trim();
               if (savedId && tail) {
-                enqueue({ modelId: savedId, text: tail, key: state.key });
+                enqueue({
+                  modelId: savedId,
+                  text: tail,
+                  key: state.key,
+                  personality: savedPersonality,
+                  round: payload.round,
+                });
               }
               sentenceBufferRef.current = "";
 
               state.modelId = null;
               state.role = "";
+              state.personality = "";
               state.text = "";
               state.key = null;
               setStreamingModel(null);
@@ -321,7 +382,16 @@ export default function Debate() {
                     !payload.moderatorMessage &&
                     prev.some((m) => m.modelId === savedId && m.round === payload.round);
                   if (alreadyExists) return prev;
-                  return [...prev, { modelId: savedId, role: savedRole, round: payload.round, content: savedText }];
+                  return [
+                    ...prev,
+                    {
+                      modelId: savedId,
+                      role: savedRole,
+                      personality: savedPersonality,
+                      round: payload.round,
+                      content: savedText,
+                    },
+                  ];
                 });
                 triggerReaction(savedId);
                 if (!prefersReducedMotion()) {
@@ -494,11 +564,23 @@ export default function Debate() {
   const handleReplayMessage = (index, msg) => {
     if (!msg?.modelId || !msg?.content) return;
     setFocusedMessageIndex(index);
-    replay({ modelId: msg.modelId, text: msg.content, key: index });
+    const activeMode = getActiveMode();
+    const activePersonalities = getActivePersonalities();
+    const personality =
+      msg.personality || (activeMode === "chaos" ? activePersonalities[msg.modelId] : "");
+    replay({
+      modelId: msg.modelId,
+      text: msg.content,
+      key: index,
+      personality,
+      round: msg.round || 1,
+    });
   };
 
   // Resolve what the Arena Stage & Dialogue Box should highlight right now
   const activeRoles = getActiveRoles();
+  const activePersonalities = getActivePersonalities();
+  const activeMode = getActiveMode();
   const activeRounds = getActiveRounds();
 
   const voiceMsg =
@@ -508,6 +590,7 @@ export default function Debate() {
 
   let dialogueSpeakerId = null;
   let dialogueRole = null;
+  let dialoguePersonality = "";
   let dialogueRound = currentRound;
   let dialogueText = "";
   let dialogueIsStreaming = false;
@@ -518,12 +601,16 @@ export default function Debate() {
     dialogueSpeakerId = voiceState.activeModelId;
     dialogueIsStreaming = voiceState.activeKey === streamingKey && Boolean(streamingModel);
     dialogueRole = voiceMsg?.role || activeRoles[voiceState.activeModelId] || "";
+    dialoguePersonality =
+      voiceMsg?.personality ||
+      (activeMode === "chaos" ? activePersonalities[voiceState.activeModelId] || "" : "");
     dialogueRound = voiceMsg?.round || currentRound;
     dialogueText = voiceMsg?.content || (dialogueIsStreaming ? streamingContent : "");
     dialogueMsgIndex = voiceMsg ? voiceState.activeKey : null;
   } else if (streamingModel) {
     dialogueSpeakerId = streamingModel;
     dialogueRole = activeRoles[streamingModel] || "";
+    dialoguePersonality = activeMode === "chaos" ? activePersonalities[streamingModel] || "" : "";
     dialogueRound = currentRound;
     dialogueText = streamingContent;
     dialogueIsStreaming = true;
@@ -532,6 +619,9 @@ export default function Debate() {
     const focused = messages[focusedMessageIndex];
     dialogueSpeakerId = focused.type === "moderator" ? "user" : focused.modelId;
     dialogueRole = focused.role || "";
+    dialoguePersonality =
+      focused.personality ||
+      (activeMode === "chaos" && focused.modelId ? activePersonalities[focused.modelId] || "" : "");
     dialogueRound = focused.round || currentRound;
     dialogueText = focused.content;
     dialogueMsgIndex = focused.type === "moderator" ? null : focusedMessageIndex;
@@ -540,6 +630,9 @@ export default function Debate() {
     const latest = messages[latestIdx];
     dialogueSpeakerId = latest.type === "moderator" ? "user" : latest.modelId;
     dialogueRole = latest.role || "";
+    dialoguePersonality =
+      latest.personality ||
+      (activeMode === "chaos" && latest.modelId ? activePersonalities[latest.modelId] || "" : "");
     dialogueRound = latest.round || currentRound;
     dialogueText = latest.content;
     dialogueMsgIndex = latest.type === "moderator" ? null : latestIdx;
@@ -555,6 +648,17 @@ export default function Debate() {
   const stageIsThinking = Boolean(
     stageActiveSpeakerId && streamingModel === stageActiveSpeakerId && !streamingContent && !stageIsSpeaking
   );
+
+  const stageExpressions = { ...reactExpressions };
+  if (activeMode === "chaos" && stageActiveSpeakerId) {
+    const spPers = activePersonalities[stageActiveSpeakerId];
+    const spExp = getSpeakerExpression(spPers, dialogueRound);
+    if (spExp) stageExpressions[stageActiveSpeakerId] = spExp;
+  }
+  const dialogueExpression =
+    stageActiveSpeakerId && stageExpressions[stageActiveSpeakerId]
+      ? stageExpressions[stageActiveSpeakerId]
+      : null;
 
   const handleLogout = () => {
     stopAll();
@@ -588,6 +692,11 @@ export default function Debate() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          {activeMode === "chaos" && (
+            <span className="hidden md:inline-block font-pixel text-[9px] text-[#fb923c] bg-[#1d110a] border border-[#4a2614] rounded-lg px-2 py-1">
+              CHAOS · FICTIONAL
+            </span>
+          )}
           <span className="font-pixel text-[10px] text-[#bbb] bg-[#141418] border border-[#24242d] rounded-lg px-2 py-1">
             {phase === "ended" ? "ENDED" : `R${currentRound}/${activeRounds}`}
           </span>
@@ -630,24 +739,36 @@ export default function Debate() {
           </div>
         )}
 
+        {activeMode === "chaos" && (
+          <div className="w-full rounded-xl border border-[#4a2614] bg-[#19100a] px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-[#fb923c]/90">
+            <span>Internet Chaos Mode · Fictional entertainment simulation, not a factual source.</span>
+          </div>
+        )}
+
         {isLoading && messages.length === 0 ? (
           <div className="text-center text-xs text-[#777] mt-10">Entering debate arena...</div>
         ) : (
           <>
             <DebateStage
+              mode={activeMode}
               roles={activeRoles}
+              personalities={activePersonalities}
               activeSpeakerId={stageActiveSpeakerId}
               isThinking={stageIsThinking}
               isSpeaking={stageIsSpeaking}
               mouthOpen={voiceState.mouthOpen}
               reactions={reactions}
+              expressions={stageExpressions}
               phase={phase}
               onSelectSpeaker={handleSelectSpeaker}
             />
 
             <DialogueBox
+              mode={activeMode}
               speakerId={dialogueSpeakerId}
               speakerRole={dialogueRole}
+              speakerPersonality={dialoguePersonality}
+              speakerExpression={dialogueExpression}
               speakerRound={dialogueRound}
               subtitleText={dialogueText}
               isStreaming={dialogueIsStreaming}

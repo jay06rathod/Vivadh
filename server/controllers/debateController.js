@@ -1,5 +1,6 @@
 const Debate = require('../models/Debate');
 const OpenAI = require('openai');
+const { PERSONALITIES, VALID_PERSONALITY_IDS } = require('../config/personalities');
 
 const groq = new OpenAI({
   apiKey: process.env.GROQ_API_KEY,
@@ -27,9 +28,10 @@ const modelPersonalities = {
   deepseek: 'You are grounded, empirical, and skeptical of hype without real-world proof.',
 };
 
-const buildSystemPrompt = (modelId, role, topic, tone) => {
+const buildSystemPrompt = (modelId, role, topic, tone, options = {}) => {
+  const { mode = 'classic', personality = '', roundNumber = 1 } = options;
   const displayName = modelLabels[modelId] || modelId;
-  const personality = modelPersonalities[modelId] || '';
+  const personalityInfo = personality ? PERSONALITIES[personality] : null;
   const rolePrompts = {
     'proposition':      'You argue strongly in favor of the statement.',
     'opposition':       'You argue strongly against the statement.',
@@ -50,10 +52,26 @@ const buildSystemPrompt = (modelId, role, topic, tone) => {
   const roleInstruction = role ? (rolePrompts[role] || '') : '';
   const toneInstruction = tone ? (tonePrompts[tone] || '') : '';
 
+  if (mode === 'chaos' && personalityInfo) {
+    const escalationHint =
+      roundNumber >= 3
+        ? 'The debate has escalated across multiple rounds—lean harder into your persona’s emotional reaction to earlier turns without repeating your exact opening words.'
+        : 'Keep the banter reactive and lively.';
+
+    return `You are ${displayName}, a participant in a fictional entertainment simulation called Internet Chaos debating: "${topic}".
+    POSITION (what you argue): ${roleInstruction || 'Argue your perspective on the topic.'}
+    PERSONALITY (how you argue & react): ${personalityInfo.prompt}
+    TONE: ${toneInstruction}
+    ${escalationHint}
+    STYLE: Sound like a real person arguing in an online thread or group call—2 to 3 short, punchy spoken sentences max. Use natural contractions, occasional callbacks to what a specific speaker just said (Lumen, Cinder, Vesper, Aegis, or Moderator), and subtle conversational friction ("Wait, hold on—", "Nobody said that..."). Do NOT force memes or slang into every single sentence.
+    BOUNDARIES: Never generate identity-based hate, slurs, targeted harassment, or threats. Never fabricate fake real-world statistics, fake studies, or fake news citations as verified facts.
+    FORMAT: Plain spoken English only—no markdown, no bullet points, no asterisks, no hashtags, no headers. Never start with your own name, label, brackets, or round number.`;
+  }
+
   return `You are ${displayName}, a live debater in a spoken arena debating: "${topic}".
     Your assigned role takes top priority: ${roleInstruction}
     ${toneInstruction}
-    ${personality}
+    ${personalityInfo ? '' : modelPersonalities[modelId] || ''}
     Speak aloud as if talking face-to-face in a live debate room — 2 to 3 punchy spoken sentences max.
     Use natural spoken rhythm and contractions. Vary your openings; avoid robotic templates like "I agree/disagree with the previous speaker" or "In conclusion".
     Directly address other debaters by name (Lumen, Cinder, Vesper, Aegis, or Moderator) when you rebut, question, or build on what they just said.
@@ -86,6 +104,14 @@ const trailingTagPrefixLength = (str, tag) => {
     if (str.endsWith(tag.slice(0, len))) return len;
   }
   return 0;
+};
+
+const stripLeadingSpeakerLabel = (text, modelId) => {
+  const name = modelLabels[modelId] || modelId;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text
+    .replace(new RegExp(`^\\[?${escaped}\\]?(?:\\s*\\[[^\\]]*\\]|\\s*\\([^)]*\\))?\\s*:\\s*`, 'i'), '')
+    .trim();
 };
 
 const callGroqModel = async (modelName, messages, systemPrompt, res) => {
@@ -144,9 +170,10 @@ const callGroqModel = async (modelName, messages, systemPrompt, res) => {
     emitToken(pending);
   }
 
-  // Strip any residual <think> blocks and markdown on the persisted message
+  // Strip any residual <think> blocks, accidental speaker prefixes, and markdown on the persisted message
   const withoutThink = fullResponse.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-  return stripMarkdown(withoutThink);
+  const withoutPrefix = stripLeadingSpeakerLabel(withoutThink, modelName);
+  return stripMarkdown(withoutPrefix);
 };
 
 
@@ -168,11 +195,16 @@ const findOwnedDebate = async (debateId, userId, res) => {
   return debate;
 };
 
-const formatTranscriptEntry = (m) => {
+const formatTranscriptEntry = (m, mode = 'classic') => {
   if (m.modelId === 'user') return `[Moderator]: ${m.content}`;
   const speaker = modelLabels[m.modelId] || m.modelId;
-  const roleTag = m.role && m.role !== 'none' ? ` (${m.role})` : '';
-  return `[${speaker}${roleTag}]: ${m.content}`;
+  const roleTag = m.role && m.role !== 'none' ? m.role : '';
+  const persLabel =
+    mode === 'chaos' && m.personality && PERSONALITIES[m.personality]
+      ? PERSONALITIES[m.personality].label
+      : '';
+  const metaParts = [roleTag, persLabel].filter(Boolean).join(', ');
+  return `[${speaker}${metaParts ? ` (${metaParts})` : ''}]: ${m.content}`;
 };
 
 const runRound = async (req, res) => {
@@ -229,18 +261,26 @@ const runRound = async (req, res) => {
     for (const modelName of models) {
       if (clientDisconnected || res.writableEnded) break;
       const role = debate.roles?.[modelName];
-      const systemPrompt = buildSystemPrompt(modelName, role, debate.topic, debate.tone);
+      const mode = debate.mode || 'classic';
+      const personality = mode === 'chaos' ? (debate.personalities?.[modelName] || '') : '';
+      const systemPrompt = buildSystemPrompt(modelName, role, debate.topic, debate.tone, {
+        mode,
+        personality,
+        roundNumber,
+      });
 
       const historyEntries = [
-        ...debate.messages.map(formatTranscriptEntry),
-        ...currentRoundMessages.map(formatTranscriptEntry),
+        ...debate.messages.map((m) => formatTranscriptEntry(m, mode)),
+        ...currentRoundMessages.map((m) => formatTranscriptEntry(m, mode)),
       ].slice(-12);
 
       const roundPrompt = moderatorMessage
         ? `It is still round ${roundNumber}. Respond out loud to the moderator's intervention ("${moderatorMessage}") and push back on or sharpen the points made above.`
         : roundNumber === 1 && historyEntries.length === 0
           ? `Round ${roundNumber} opening turn. State your core argument aloud cleanly and boldly.`
-          : `Round ${roundNumber}. Listen to what the others just said above and reply out loud — name the speaker you are challenging or building on, and drive the debate forward.`;
+          : mode === 'chaos'
+            ? `Round ${roundNumber}. React naturally to what the others just said—call out specific speakers by name, catch tone/bait/contradictions, and keep your argument moving.`
+            : `Round ${roundNumber}. Listen to what the others just said above and reply out loud — name the speaker you are challenging or building on, and drive the debate forward.`;
 
       const userContent = historyEntries.length > 0
         ? `Debate transcript so far:\n${historyEntries.join('\n')}\n\n${roundPrompt}`
@@ -248,13 +288,14 @@ const runRound = async (req, res) => {
 
       const messages = [{ role: 'user', content: userContent }];
 
-      res.write(`data: ${JSON.stringify({ type: 'model_start', modelId: modelName })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'model_start', modelId: modelName, personality })}\n\n`);
 
       const response = await callGroqModel(modelName, messages, systemPrompt, res);
 
       const savedMsg = {
         modelId: modelName,
         role: role || 'none',
+        ...(personality ? { personality } : {}),
         content: response,
         round: roundNumber
       };
@@ -285,10 +326,11 @@ const runRound = async (req, res) => {
 };
 
 const VALID_TONES = ['formal', 'aggressive', 'socratic', 'satirical'];
+const VALID_MODES = ['classic', 'chaos'];
 
 const startDebate = async (req, res) => {
   try {
-    const { topic, rounds, roles, tone } = req.body;
+    const { topic, rounds, roles, tone, mode, personalities } = req.body;
     if (typeof topic !== 'string' || topic.trim().length < 2) {
       return res.status(400).json({ message: 'Topic must be at least 2 characters' });
     }
@@ -302,12 +344,35 @@ const startDebate = async (req, res) => {
       return res.status(400).json({ message: 'Invalid debate tone' });
     }
 
+    const finalMode = mode || 'classic';
+    if (!VALID_MODES.includes(finalMode)) {
+      return res.status(400).json({ message: 'Invalid debate mode' });
+    }
+
+    const sanitizedPersonalities = {};
+    if (finalMode === 'chaos' && personalities !== undefined && personalities !== null) {
+      if (typeof personalities !== 'object' || Array.isArray(personalities)) {
+        return res.status(400).json({ message: 'Invalid personalities format' });
+      }
+      for (const modelKey of Object.keys(groqModels)) {
+        const val = personalities[modelKey];
+        if (val !== undefined && val !== null && val !== '') {
+          if (typeof val !== 'string' || !VALID_PERSONALITY_IDS.includes(val)) {
+            return res.status(400).json({ message: `Invalid personality for ${modelKey}` });
+          }
+          sanitizedPersonalities[modelKey] = val;
+        }
+      }
+    }
+
     const debate = await Debate.create({
       user: req.user._id,
       topic: topic.trim(),
       rounds: parsedRounds,
       tone: tone || undefined,
-      roles: roles || {}
+      mode: finalMode,
+      roles: roles || {},
+      personalities: finalMode === 'chaos' ? sanitizedPersonalities : {},
     });
 
     res.status(201).json({ debateId: debate._id });
@@ -353,10 +418,15 @@ const endDebate = async (req, res) => {
       ? fullTranscript.slice(-12000)
       : fullTranscript;
 
+    const summarizerPrompt =
+      debate.mode === 'chaos'
+        ? 'You are summarizing a fictional Internet Chaos debate simulation. Recap the funniest clashes, who took the bait or moved the goalposts, and which genuine arguments (if any) actually held up. Keep it to 3-4 sentences.'
+        : 'You are a debate summarizer. Provide a concise summary of the debate: key arguments from each side, points of agreement/disagreement, and which arguments were strongest. Keep it to 3-4 sentences.';
+
     const completion = await groq.chat.completions.create({
       model: 'openai/gpt-oss-120b',
       messages: [
-        { role: 'system', content: 'You are a debate summarizer. Provide a concise summary of the debate: key arguments from each side, points of agreement/disagreement, and which arguments were strongest. Keep it to 3-4 sentences.' },
+        { role: 'system', content: summarizerPrompt },
         { role: 'user', content: `Debate topic: "${debate.topic}"\n\nTranscript:\n${transcript}` }
       ]
     });
@@ -388,7 +458,7 @@ const getDebateById = async (req, res) => {
 const getDebateHistory = async (req, res) => {
   try {
     const debates = await Debate.find({ user: req.user._id })
-      .select('topic title rounds tone roles createdAt summary pinned shareId status')
+      .select('topic title rounds tone mode roles personalities createdAt summary pinned shareId status')
       .sort({ pinned: -1, createdAt: -1 });
     res.json(debates);
   } catch (error) {
