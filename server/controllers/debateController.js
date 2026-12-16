@@ -14,14 +14,22 @@ const groqModels = {
 };
 
 const modelLabels = {
-  llama:    'GPT-OSS 120B',
-  gemma:    'GPT-OSS 20B',
-  mixtral:  'Qwen3.8 27B',
-  deepseek: 'Allam 2 7B',
+  llama:    'Lumen',
+  gemma:    'Cinder',
+  mixtral:  'Vesper',
+  deepseek: 'Aegis',
+};
+
+const modelPersonalities = {
+  llama:    'You have a calm, structured, strategic temperament.',
+  gemma:    'You are quick-witted, sharp, and eager to challenge weak assumptions.',
+  mixtral:  'You think laterally and love reframing what everyone else takes for granted.',
+  deepseek: 'You are grounded, empirical, and skeptical of hype without real-world proof.',
 };
 
 const buildSystemPrompt = (modelId, role, topic, tone) => {
   const displayName = modelLabels[modelId] || modelId;
+  const personality = modelPersonalities[modelId] || '';
   const rolePrompts = {
     'proposition':      'You argue strongly in favor of the statement.',
     'opposition':       'You argue strongly against the statement.',
@@ -33,23 +41,24 @@ const buildSystemPrompt = (modelId, role, topic, tone) => {
   };
 
   const tonePrompts = {
-    'formal':     'Speak in a formal, academic, structured tone. Use precise language.',
-    'aggressive': 'Speak aggressively and combatively. Be sharp, blunt, and ruthless in your arguments.',
-    'socratic':   'Speak in a socratic style. Ask probing questions and challenge assumptions methodically.',
-    'satirical':  'Speak with wit, irony, and satire. Be clever and irreverent.'
+    'formal':     'Speak in a formal, poised, well-structured spoken style.',
+    'aggressive': 'Speak sharply and combatively. Cut straight to the flaw with zero politeness padding.',
+    'socratic':   'Speak in a Socratic style. Ask pointed questions that expose cracks in the other side.',
+    'satirical':  'Speak with dry wit, irony, and sharp humor.'
   };
 
   const roleInstruction = role ? (rolePrompts[role] || '') : '';
   const toneInstruction = tone ? (tonePrompts[tone] || '') : '';
 
-  return `You are ${displayName} AI participating in a debate about: "${topic}".
-    ${roleInstruction}
+  return `You are ${displayName}, a live debater in a spoken arena debating: "${topic}".
+    Your assigned role takes top priority: ${roleInstruction}
     ${toneInstruction}
-    Keep your responses concise and punchy — 2 to 3 sentences max per bubble.
-    Be direct, confident, and stay in character as ${displayName}.
-    Do not repeat what others have said, build on or challenge it.
-    Write in plain conversational English only — no markdown, no bullet points, no asterisks, no bold, no headers. Just speak naturally like a human in a debate.
-    CRITICAL: Never prefix your response with any name, label, bracket, round number, or identifier of any kind. No "[NAME]:", no "NAME:", no "Round X:". Start directly with your argument.`;
+    ${personality}
+    Speak aloud as if talking face-to-face in a live debate room — 2 to 3 punchy spoken sentences max.
+    Use natural spoken rhythm and contractions. Vary your openings; avoid robotic templates like "I agree/disagree with the previous speaker" or "In conclusion".
+    Directly address other debaters by name (Lumen, Cinder, Vesper, Aegis, or Moderator) when you rebut, question, or build on what they just said.
+    Plain spoken English only — no markdown, no bullet points, no asterisks, no bold, no headings.
+    CRITICAL: Never start your turn with your own name, a label, brackets, or a round number (no "Lumen:", no "[Lumen]:", no "Round 1:"). Jump straight into your spoken point.`;
   };
 
 
@@ -228,10 +237,10 @@ const runRound = async (req, res) => {
       ].slice(-12);
 
       const roundPrompt = moderatorMessage
-        ? `This is still round ${roundNumber}. Read the transcript above carefully, address the moderator's latest point ("${moderatorMessage}"), and respond directly to the specific arguments made by the other participants.`
+        ? `It is still round ${roundNumber}. Respond out loud to the moderator's intervention ("${moderatorMessage}") and push back on or sharpen the points made above.`
         : roundNumber === 1 && historyEntries.length === 0
-          ? `This is round ${roundNumber} of the debate. Make your opening argument about the topic. Be direct and confident.`
-          : `This is round ${roundNumber}. Read the transcript above carefully and respond directly to the specific points made by the other participants — challenge them, build on them, or dismantle them.`;
+          ? `Round ${roundNumber} opening turn. State your core argument aloud cleanly and boldly.`
+          : `Round ${roundNumber}. Listen to what the others just said above and reply out loud — name the speaker you are challenging or building on, and drive the debate forward.`;
 
       const userContent = historyEntries.length > 0
         ? `Debate transcript so far:\n${historyEntries.join('\n')}\n\n${roundPrompt}`

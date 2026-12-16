@@ -2,14 +2,17 @@ import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { MODEL_META, ROLE_LABELS } from "../config/models";
 import { apiUrl } from "../utils/api";
+import PixelAvatar from "../components/arena/PixelAvatar";
 
 function Avatar({ modelId }) {
   const meta = MODEL_META[modelId];
   if (!meta) return null;
   return (
-    <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
-      style={{ background: meta.bg, color: meta.color }}>
-      {meta.initial}
+    <div
+      className="w-9 h-9 rounded-lg border flex items-center justify-center flex-shrink-0"
+      style={{ background: meta.bg, borderColor: meta.border }}
+    >
+      <PixelAvatar modelId={modelId} state="idle" size={28} />
     </div>
   );
 }
@@ -87,8 +90,8 @@ export default function SharedDebate() {
         <Avatar modelId={msg.modelId} />
         <div className="flex-1 bg-[#111] border border-[#2a2a2a] rounded-xl px-4 py-3 min-w-0">
           <div className="flex items-center gap-2 mb-2 flex-wrap">
-            <span className="text-sm font-medium text-[#f0ece4]">{meta.name}</span>
-            <span className="text-xs text-[#444]">{meta.handle}</span>
+            <span className="font-pixel text-xs font-bold" style={{ color: meta.color }}>{meta.character}</span>
+            <span className="text-xs text-[#666]">{meta.name}</span>
             {msg.role && msg.role !== 'none' && (
               <span className="text-[10px] text-[#555] border border-[#2a2a2a] rounded px-1.5 py-0.5">
                 {ROLE_LABELS[msg.role] || msg.role}

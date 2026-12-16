@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { MODEL_META } from "../../config/models";
 import { useAuth } from "../../context/AuthContext";
+import PixelAvatar from "../arena/PixelAvatar";
 
 function ModelDots({ roles = {} }) {
   // Only show models that have an actual role assigned
@@ -17,10 +18,11 @@ function ModelDots({ roles = {} }) {
         return (
           <div
             key={modelId}
-            className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold"
-            style={{ background: meta.bg, color: meta.color }}
+            className="w-5 h-5 rounded border flex items-center justify-center"
+            style={{ background: meta.bg, borderColor: meta.border }}
+            title={`${meta.character} (${meta.name})`}
           >
-            {meta.initial}
+            <PixelAvatar modelId={modelId} state="idle" size={14} />
           </div>
         );
       })}

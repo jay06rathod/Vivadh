@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { MODEL_META } from "../config/models";
+import PixelAvatar from "../components/arena/PixelAvatar";
 
 const TONE_LABELS = {
   formal: "Formal", aggressive: "Aggressive",
@@ -13,10 +14,11 @@ function ModelPill({ modelId }) {
   if (!meta) return null;
   return (
     <div
-      className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0"
-      style={{ background: meta.bg, color: meta.color }}
+      className="w-6 h-6 rounded-md border flex items-center justify-center flex-shrink-0"
+      style={{ background: meta.bg, borderColor: meta.border }}
+      title={`${meta.character} (${meta.name})`}
     >
-      {meta.initial}
+      <PixelAvatar modelId={modelId} state="idle" size={18} />
     </div>
   );
 }

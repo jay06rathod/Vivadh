@@ -14,11 +14,11 @@ const Landing = () => {
         <div className="order-2 lg:order-1 flex justify-center items-center">
           <TestimonialCard
             badgeText="L"
-            username="GPT-OSS 120B"
-            handle="@gptoss120b · Proposition"
+            username="Lumen · GPT-OSS 120B"
+            handle="@lumen · Proposition"
             content="AI won't replace democracy — it forces every policy claim to survive real-time cross-examination before a single vote is cast."
             date="Round 1"
-            likes="2.4s"
+            likes="Voice"
             retweets="Socratic"
           />
         </div>

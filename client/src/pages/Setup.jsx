@@ -4,6 +4,7 @@ import HistorySidebar from '../components/ui/HistorySidebar';
 import HamBurger from '../components/ui/HamBurger';
 import { MODELS } from '../config/models';
 import { useAuth } from '../context/AuthContext';
+import PixelAvatar from '../components/arena/PixelAvatar';
 
 const ROLES = [
   { value: "", label: "No role" },
@@ -131,14 +132,22 @@ export default function Setup() {
                   key={model.id}
                   className="flex items-center justify-between bg-[#111] border border-[#2a2a2a] rounded-xl px-4 py-3"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold flex-shrink-0"
-                      style={{ background: model.bg, color: model.color }}
+                      className="w-9 h-9 rounded-lg border flex items-center justify-center flex-shrink-0"
+                      style={{ background: model.bg, borderColor: model.border }}
                     >
-                      {model.initial}
+                      <PixelAvatar modelId={model.id} state="idle" size={28} />
                     </div>
-                    <span className="text-sm text-[#bbb] font-medium">{model.name}</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-pixel text-xs font-bold" style={{ color: model.color }}>
+                          {model.character}
+                        </span>
+                        <span className="text-[11px] text-[#666] truncate">{model.name}</span>
+                      </div>
+                      <p className="text-[11px] text-[#555] truncate">{model.personality}</p>
+                    </div>
                   </div>
                   <select
                     value={roles[model.id] || ""}

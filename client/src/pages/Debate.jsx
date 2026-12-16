@@ -3,114 +3,20 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import HistorySidebar from '../components/ui/HistorySidebar';
 import HamBurger from '../components/ui/HamBurger';
-import { MODEL_META, ROLE_LABELS } from '../config/models';
+import DebateStage from '../components/arena/DebateStage';
+import DialogueBox from '../components/arena/DialogueBox';
+import TranscriptPanel from '../components/arena/TranscriptPanel';
+import { MODEL_META } from '../config/models';
+import { useDebateVoice } from '../hooks/useDebateVoice';
+import { extractCompleteSentences } from '../utils/voiceManager';
 
-function Avatar({ modelId }) {
-  const meta = MODEL_META[modelId];
-  if (!meta) return null;
-  return (
-    <div
-      className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
-      style={{ background: meta.bg, color: meta.color }}
-    >
-      {meta.initial}
-    </div>
-  );
-}
+const REACTION_SYMBOLS = ["!", "?", "✓", "⚡"];
 
-function MessageCard({ message, isPlaying, onToggleSpeak }) {
-  const meta = MODEL_META[message.modelId];
-  if (!meta) return null;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  return (
-    <div className="flex gap-3 animate-[fadeUp_0.4s_ease_both]">
-      <Avatar modelId={message.modelId} />
-      <div className="flex-1 bg-[#111] border border-[#2a2a2a] rounded-xl px-4 py-3 min-w-0">
-        <div className="flex items-center gap-2 mb-2 flex-wrap">
-          <span className="text-sm font-medium text-[#f0ece4]">{meta.name}</span>
-          <span className="text-xs text-[#444]">{meta.handle}</span>
-          {message.role && message.role !== 'none' && (
-            <span className="text-[10px] text-[#555] border border-[#2a2a2a] rounded px-1.5 py-0.5">
-              {ROLE_LABELS[message.role] || message.role}
-            </span>
-          )}
-          <span className="text-[10px] text-[#333] ml-auto">Round {message.round}</span>
-          <button
-            onClick={onToggleSpeak}
-            className={`ml-1 p-1 rounded-md transition-colors ${isPlaying ? "text-[#4ade80]" : "text-[#333] hover:text-[#888]"}`}
-            title={isPlaying ? "Stop" : "Listen"}
-          >
-            {isPlaying ? (
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="6" y="6" width="12" height="12" rx="2"/>
-              </svg>
-            ) : (
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
-              </svg>
-            )}
-          </button>
-        </div>
-        <p className="text-sm text-[#bbb] leading-relaxed">{message.content}</p>
-      </div>
-    </div>
-  );
-}
-
-function StreamingCard({ modelId, role, round, content }) {
-  const meta = MODEL_META[modelId];
-  if (!meta) return null;
-  return (
-    <div className="flex gap-3">
-      <Avatar modelId={modelId} />
-      <div className="flex-1 bg-[#111] border border-[#2a2a2a] rounded-xl px-4 py-3 min-w-0">
-        <div className="flex items-center gap-2 mb-2 flex-wrap">
-          <span className="text-sm font-medium text-[#f0ece4]">{meta.name}</span>
-          <span className="text-xs text-[#444]">{meta.handle}</span>
-          {role && (
-            <span className="text-[10px] text-[#555] border border-[#2a2a2a] rounded px-1.5 py-0.5">
-              {ROLE_LABELS[role] || role}
-            </span>
-          )}
-          <span className="text-[10px] text-[#333] ml-auto">Round {round}</span>
-        </div>
-        <p className="text-sm text-[#bbb] leading-relaxed">
-          {content}
-          <span className="inline-block w-0.5 h-3.5 bg-[#555] ml-0.5 animate-pulse align-middle" />
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function ModeratorCard({ message }) {
-  return (
-    <div className="flex gap-3 animate-[fadeUp_0.4s_ease_both]">
-      <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 bg-[#1a1a1a] border border-[#2a2a2a] text-[#666]">
-        M
-      </div>
-      <div className="flex-1 bg-[#0f0f0f] border border-[#222] rounded-xl px-4 py-3 min-w-0">
-        <div className="flex items-center gap-2 mb-2">
-          <span className="text-sm font-medium text-[#666]">Moderator</span>
-          <span className="text-[10px] text-[#333]">@you</span>
-        </div>
-        <p className="text-sm text-[#555] leading-relaxed">{message}</p>
-      </div>
-    </div>
-  );
-}
-
-function RoundDivider({ round }) {
-  return (
-    <div className="flex items-center gap-3 py-2">
-      <div className="flex-1 h-px bg-[#1a1a1a]" />
-      <span className="text-[11px] text-[#333] tracking-widest uppercase">Round {round}</span>
-      <div className="flex-1 h-px bg-[#1a1a1a]" />
-    </div>
-  );
-}
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
 export default function Debate() {
   const location = useLocation();
@@ -119,6 +25,20 @@ export default function Debate() {
   const { topic, roles = {}, tone, rounds } = location.state || {};
   const { authFetch, logout } = useAuth();
 
+  const {
+    voiceState,
+    enqueue,
+    replay,
+    pause,
+    resume,
+    skip,
+    stopAll,
+    toggleMute,
+    setAutoPlay,
+    setVolume,
+    unlockAutoplay,
+  } = useDebateVoice();
+
   const topicRef = useRef(topic);
   const rolesRef = useRef(roles);
   const roundsRef = useRef(rounds ?? 5);
@@ -126,6 +46,7 @@ export default function Debate() {
   const [messages, setMessages] = useState([]);
   const [streamingModel, setStreamingModel] = useState(null);
   const [streamingContent, setStreamingContent] = useState("");
+  const [streamingKey, setStreamingKey] = useState(null);
   const [currentRound, setCurrentRound] = useState(1);
   const [totalRounds, setTotalRounds] = useState(rounds || 5);
   const [phase, setPhase] = useState("running");
@@ -137,29 +58,25 @@ export default function Debate() {
   const [summary, setSummary] = useState("");
   const [isScrolled, setIsScrolled] = useState(false);
   const [streamError, setStreamError] = useState("");
-  const [playingKey, setPlayingKey] = useState(null);
-  const [voices, setVoices] = useState(() =>
-    typeof window !== "undefined" && window.speechSynthesis ? window.speechSynthesis.getVoices() : []
-  );
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
-    const synth = window.speechSynthesis;
-    const updateVoices = () => setVoices(synth.getVoices());
-    synth.addEventListener?.("voiceschanged", updateVoices);
-    return () => {
-      synth.removeEventListener?.("voiceschanged", updateVoices);
-      synth.cancel();
-    };
-  }, []);
+  const [failedAction, setFailedAction] = useState(null);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [focusedMessageIndex, setFocusedMessageIndex] = useState(null);
+  const [reactions, setReactions] = useState({});
 
   const feedRef = useRef(null);
   const inputRef = useRef(null);
   const hasStarted = useRef(false);
   const activeControllerRef = useRef(null);
+  const sentenceBufferRef = useRef("");
+  const messagesCountRef = useRef(0);
+  const reactionTimerRef = useRef(null);
 
   const startDebateRef = useRef(null);
   const loadExistingDebateRef = useRef(null);
+
+  useEffect(() => {
+    messagesCountRef.current = messages.length;
+  }, [messages.length]);
 
   useEffect(() => {
     if (location.state?.topic && (!id || id === 'new')) {
@@ -168,11 +85,15 @@ export default function Debate() {
       startDebateRef.current?.();
     } else if (id && id !== 'new') {
       hasStarted.current = false;
+      stopAll();
       setMessages([]);
       setPhase("running");
       setCurrentRound(1);
       setSummary("");
       setStreamError("");
+      setFailedAction(null);
+      setFocusedMessageIndex(null);
+      setReactions({});
       loadExistingDebateRef.current?.(id);
     } else {
       navigate("/setup");
@@ -180,74 +101,91 @@ export default function Debate() {
 
     return () => {
       activeControllerRef.current?.abort();
-      window.speechSynthesis?.cancel();
-      setPlayingKey(null);
+      clearTimeout(reactionTimerRef.current);
+      stopAll();
     };
-  }, [id, location.state?.topic, navigate]);
+  }, [id, location.state?.topic, navigate, stopAll]);
 
   useEffect(() => {
-    if (feedRef.current) {
+    if (showTranscript && feedRef.current) {
       feedRef.current.scrollTop = feedRef.current.scrollHeight;
     }
-  }, [messages, streamingContent]);
+  }, [messages, streamingContent, showTranscript]);
+
+  const getActiveRoles = () => (Object.keys(roles).length > 0 ? roles : rolesRef.current);
+  const getActiveRounds = () => rounds || totalRounds || roundsRef.current;
+
+  const triggerReaction = (speakerId) => {
+    const activeRoles = getActiveRoles();
+    const candidates = Object.keys(MODEL_META).filter(
+      (m) => m !== speakerId && (!Object.keys(activeRoles).length || activeRoles[m])
+    );
+    if (candidates.length === 0) return;
+
+    const reactor = candidates[Math.floor(Math.random() * candidates.length)];
+    const symbol = REACTION_SYMBOLS[Math.floor(Math.random() * REACTION_SYMBOLS.length)];
+    clearTimeout(reactionTimerRef.current);
+    setReactions({ [reactor]: symbol });
+    reactionTimerRef.current = setTimeout(() => setReactions({}), 1100);
+  };
 
   const loadExistingDebate = async (targetDebateId) => {
-      setIsLoading(true);
-      try {
-        const res = await authFetch(`/api/debate/${targetDebateId}`);
-        if (!res) return; // authFetch already handled 401
-        if (!res.ok) {
-          navigate("/history");
-          return;
-        }
-
-        const debate = await res.json();
-        setDebateId(debate._id);
-        setDisplayTopic(debate.topic);
-        setTotalRounds(debate.rounds);
-
-        topicRef.current = debate.topic;
-        rolesRef.current = debate.roles || {};
-        roundsRef.current = debate.rounds;
-
-        const mapped = debate.messages.map(m => {
-          if (m.modelId === 'user') {
-            return { type: 'moderator', content: m.content, round: m.round };
-          }
-          return {
-            modelId: m.modelId,
-            role: m.role,
-            round: m.round,
-            content: m.content,
-          };
-        });
-        setMessages(mapped);
-
-        if (debate.status === 'completed') {
-          setCurrentRound(debate.rounds);
-          setPhase("ended");
-          if (debate.summary) setSummary(debate.summary);
-        } else {
-          const nonModeratorMessages = mapped.filter(m => m.type !== 'moderator');
-          const lastRound = nonModeratorMessages.length > 0
-            ? Math.max(...nonModeratorMessages.map(m => m.round))
-            : 1;
-          setCurrentRound(lastRound);
-          setPhase("moderating");
-        }
-
-      } catch (err) {
-        if (err.name === 'AbortError') return;
-        console.error(err);
+    setIsLoading(true);
+    try {
+      const res = await authFetch(`/api/debate/${targetDebateId}`);
+      if (!res) return;
+      if (!res.ok) {
         navigate("/history");
-      } finally {
-        setIsLoading(false);
+        return;
       }
+
+      const debate = await res.json();
+      setDebateId(debate._id);
+      setDisplayTopic(debate.topic);
+      setTotalRounds(debate.rounds);
+
+      topicRef.current = debate.topic;
+      rolesRef.current = debate.roles || {};
+      roundsRef.current = debate.rounds;
+
+      const mapped = debate.messages.map((m) => {
+        if (m.modelId === 'user') {
+          return { type: 'moderator', content: m.content, round: m.round };
+        }
+        return {
+          modelId: m.modelId,
+          role: m.role,
+          round: m.round,
+          content: m.content,
+        };
+      });
+      setMessages(mapped);
+
+      if (debate.status === 'completed') {
+        setCurrentRound(debate.rounds);
+        setPhase("ended");
+        if (debate.summary) setSummary(debate.summary);
+      } else {
+        const nonModeratorMessages = mapped.filter((m) => m.type !== 'moderator');
+        const lastRound = nonModeratorMessages.length > 0
+          ? Math.max(...nonModeratorMessages.map((m) => m.round))
+          : 1;
+        setCurrentRound(lastRound);
+        setPhase("moderating");
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      console.error(err);
+      navigate("/history");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const startDebate = async () => {
     setIsLoading(true);
     setStreamError("");
+    setFailedAction(null);
     try {
       const res = await authFetch("/api/debate/start", {
         method: "POST",
@@ -264,7 +202,6 @@ export default function Debate() {
       setDebateId(data.debateId);
       setDisplayTopic(topic);
 
-      // Update browser URL so refreshing resumes this debate from DB
       window.history.replaceState(
         { topic, roles, tone, rounds },
         '',
@@ -282,23 +219,21 @@ export default function Debate() {
     }
   };
 
-const handleFeedScroll = () => {
-  if (feedRef.current) {
-    setIsScrolled(feedRef.current.scrollTop > 25); 
-  }
-};
+  const handleFeedScroll = () => {
+    if (feedRef.current) {
+      setIsScrolled(feedRef.current.scrollTop > 25);
+    }
+  };
 
-  // Use refs as fallback so resumed debates work after refresh
-  const getActiveRoles = () => Object.keys(roles).length > 0 ? roles : rolesRef.current;
-  const getActiveRounds = () => rounds || totalRounds || roundsRef.current;
-
-  const streamRoundRequest = async (dId, payload, fallbackPhase, onRoundEnd) => {
+  const streamRoundRequest = async (dId, payload, fallbackPhase, retryDescriptor, onRoundEnd) => {
     const activeRoles = getActiveRoles();
     activeControllerRef.current?.abort();
     const controller = new AbortController();
     activeControllerRef.current = controller;
 
     setStreamError("");
+    setFailedAction(null);
+    setFocusedMessageIndex(null);
     setPhase("running");
 
     try {
@@ -312,6 +247,7 @@ const handleFeedScroll = () => {
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         setStreamError(err.message || `Round failed (${res.status}).`);
+        setFailedAction(retryDescriptor);
         setPhase(fallbackPhase);
         return;
       }
@@ -320,7 +256,7 @@ const handleFeedScroll = () => {
       const decoder = new TextDecoder();
       let buffer = "";
       let receivedRoundEnd = false;
-      const state = { modelId: null, role: "", text: "" };
+      const state = { modelId: null, role: "", text: "", key: null };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -337,34 +273,77 @@ const handleFeedScroll = () => {
             const event = JSON.parse(raw);
 
             if (event.type === "model_start") {
+              const nextKey = messagesCountRef.current;
               state.modelId = event.modelId;
               state.role = activeRoles[event.modelId] || "";
               state.text = "";
+              state.key = nextKey;
+              sentenceBufferRef.current = "";
+              setReactions({});
               setStreamingModel(event.modelId);
+              setStreamingKey(nextKey);
               setStreamingContent("");
             }
+
             if (event.type === "token") {
               state.text += event.content;
               setStreamingContent(state.text);
+
+              sentenceBufferRef.current += event.content;
+              const { sentences, remainder } = extractCompleteSentences(sentenceBufferRef.current);
+              sentenceBufferRef.current = remainder;
+              for (const sentence of sentences) {
+                enqueue({ modelId: state.modelId, text: sentence, key: state.key });
+              }
             }
+
             if (event.type === "model_end") {
               const savedId = state.modelId;
               const savedRole = state.role;
               const savedText = state.text;
-              state.modelId = null; state.role = ""; state.text = "";
-              setStreamingModel(null); setStreamingContent("");
+              const tail = sentenceBufferRef.current.trim();
+              if (savedId && tail) {
+                enqueue({ modelId: savedId, text: tail, key: state.key });
+              }
+              sentenceBufferRef.current = "";
+
+              state.modelId = null;
+              state.role = "";
+              state.text = "";
+              state.key = null;
+              setStreamingModel(null);
+              setStreamingKey(null);
+              setStreamingContent("");
+
               if (savedId && savedText) {
-                setMessages((prev) => [...prev, { modelId: savedId, role: savedRole, round: payload.round, content: savedText }]);
+                setMessages((prev) => {
+                  const alreadyExists =
+                    !payload.moderatorMessage &&
+                    prev.some((m) => m.modelId === savedId && m.round === payload.round);
+                  if (alreadyExists) return prev;
+                  return [...prev, { modelId: savedId, role: savedRole, round: payload.round, content: savedText }];
+                });
+                triggerReaction(savedId);
+                if (!prefersReducedMotion()) {
+                  await sleep(360);
+                }
               }
             }
+
             if (event.type === "round_end") {
               receivedRoundEnd = true;
-              setStreamingModel(null); setStreamingContent("");
+              setStreamingModel(null);
+              setStreamingKey(null);
+              setStreamingContent("");
               await onRoundEnd();
             }
+
             if (event.type === "error") {
               setStreamError(event.message || "Model streaming failed.");
-              setStreamingModel(null); setStreamingContent("");
+              setFailedAction(retryDescriptor);
+              setStreamingModel(null);
+              setStreamingKey(null);
+              setStreamingContent("");
               setPhase(fallbackPhase);
               return;
             }
@@ -376,16 +355,20 @@ const handleFeedScroll = () => {
 
       if (!receivedRoundEnd) {
         setStreamingModel(null);
+        setStreamingKey(null);
         setStreamingContent("");
-        setStreamError("Stream ended unexpectedly. You can continue or try again.");
+        setStreamError("Stream ended unexpectedly. You can retry this round.");
+        setFailedAction(retryDescriptor);
         setPhase(fallbackPhase);
       }
     } catch (err) {
       if (err.name === 'AbortError') return;
       console.error(err);
       setStreamingModel(null);
+      setStreamingKey(null);
       setStreamingContent("");
       setStreamError("Connection lost during debate round.");
+      setFailedAction(retryDescriptor);
       setPhase(fallbackPhase);
     }
   };
@@ -393,13 +376,19 @@ const handleFeedScroll = () => {
   const runRound = async (targetId, round) => {
     const dId = targetId || debateId;
     const activeRounds = getActiveRounds();
-    await streamRoundRequest(dId, { round }, "moderating", async () => {
-      if (round < activeRounds) {
-        setPhase("moderating");
-      } else {
-        await endDebate(dId);
+    await streamRoundRequest(
+      dId,
+      { round },
+      "moderating",
+      { type: "round", round },
+      async () => {
+        if (round < activeRounds) {
+          setPhase("moderating");
+        } else {
+          await endDebate(dId);
+        }
       }
-    });
+    );
   };
 
   const handleModeratorSubmit = async () => {
@@ -419,6 +408,7 @@ const handleFeedScroll = () => {
         return;
       }
       setModeratorInput("");
+      setFocusedMessageIndex(null);
       setMessages((prev) => [...prev, { type: "moderator", content: msg, round: currentRound }]);
       await runModeratorRound(debateId, currentRound, msg);
     } catch (e) {
@@ -429,27 +419,41 @@ const handleFeedScroll = () => {
 
   const runModeratorRound = async (targetId, round, moderatorMsg) => {
     const dId = targetId || debateId;
-    await streamRoundRequest(dId, { round, moderatorMessage: moderatorMsg }, "moderating", async () => {
-      setPhase("waiting");
-    });
+    await streamRoundRequest(
+      dId,
+      { round, moderatorMessage: moderatorMsg },
+      "moderating",
+      { type: "moderator", round, message: moderatorMsg },
+      async () => {
+        setPhase("waiting");
+      }
+    );
   };
 
-const handleNextRound = async () => {
-  if (phase !== "waiting" && phase !== "moderating") return;
-  const next = currentRound + 1;
-  const activeRounds = getActiveRounds();
+  const handleRetryFailed = async () => {
+    if (!failedAction || !debateId) return;
+    if (failedAction.type === "moderator") {
+      await runModeratorRound(debateId, failedAction.round, failedAction.message);
+    } else {
+      await runRound(debateId, failedAction.round);
+    }
+  };
 
-  // Warn before final round
-  if (next > activeRounds) {
-    const confirm = window.confirm("This will end the debate and generate a summary. Continue?");
-    if (!confirm) return;
-    await endDebate(debateId);
-    return;
-  }
+  const handleNextRound = async () => {
+    if (phase !== "waiting" && phase !== "moderating") return;
+    const next = currentRound + 1;
+    const activeRounds = getActiveRounds();
 
-  setCurrentRound(next);
-  await runRound(debateId, next);
-};
+    if (next > activeRounds) {
+      const confirmEnd = window.confirm("This will end the debate and generate a summary. Continue?");
+      if (!confirmEnd) return;
+      await endDebate(debateId);
+      return;
+    }
+
+    setCurrentRound(next);
+    await runRound(debateId, next);
+  };
 
   const endDebate = async (targetId) => {
     const dId = targetId || debateId;
@@ -478,178 +482,281 @@ const handleNextRound = async () => {
   startDebateRef.current = startDebate;
   loadExistingDebateRef.current = loadExistingDebate;
 
-  const handleToggleSpeak = (key, message) => {
-    if (typeof window === "undefined" || !window.speechSynthesis) return;
-    const synth = window.speechSynthesis;
-    if (playingKey === key) {
-      synth.cancel();
-      setPlayingKey(null);
-      return;
+  const handleSelectSpeaker = (modelId) => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].modelId === modelId) {
+        setFocusedMessageIndex(i);
+        return;
+      }
     }
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(message.content);
-    utterance.rate = 1.05;
-    utterance.pitch = 1;
-    utterance.volume = 1;
-    const availableVoices = voices.length ? voices : synth.getVoices();
-    const englishVoices = availableVoices.filter(v => v.lang.startsWith('en'));
-    const voiceIndex = ['llama', 'gemma', 'mixtral', 'deepseek'].indexOf(message.modelId);
-    if (englishVoices[voiceIndex]) utterance.voice = englishVoices[voiceIndex];
-    utterance.onstart = () => setPlayingKey(key);
-    utterance.onend = () => setPlayingKey(prev => (prev === key ? null : prev));
-    utterance.onerror = () => setPlayingKey(prev => (prev === key ? null : prev));
-    synth.speak(utterance);
   };
 
-  const renderedRounds = [];
-  let lastRound = 0;
-  messages.forEach((msg, i) => {
-    if (msg.type === "moderator") {
-      renderedRounds.push(<ModeratorCard key={`mod-${i}`} message={msg.content} />);
-      return;
-    }
-    if (msg.round !== lastRound) {
-      renderedRounds.push(<RoundDivider key={`rd-${msg.round}`} round={msg.round} />);
-      lastRound = msg.round;
-    }
-    renderedRounds.push(
-      <MessageCard
-        key={i}
-        message={msg}
-        isPlaying={playingKey === i}
-        onToggleSpeak={() => handleToggleSpeak(i, msg)}
-      />
-    );
-  });
+  const handleReplayMessage = (index, msg) => {
+    if (!msg?.modelId || !msg?.content) return;
+    setFocusedMessageIndex(index);
+    replay({ modelId: msg.modelId, text: msg.content, key: index });
+  };
 
+  // Resolve what the Arena Stage & Dialogue Box should highlight right now
+  const activeRoles = getActiveRoles();
   const activeRounds = getActiveRounds();
 
+  const voiceMsg =
+    voiceState.isSpeaking && voiceState.activeKey !== null
+      ? messages[voiceState.activeKey]
+      : null;
+
+  let dialogueSpeakerId = null;
+  let dialogueRole = null;
+  let dialogueRound = currentRound;
+  let dialogueText = "";
+  let dialogueIsStreaming = false;
+  let dialogueIsThinking = false;
+  let dialogueMsgIndex = null;
+
+  if (voiceState.isSpeaking && voiceState.activeModelId) {
+    dialogueSpeakerId = voiceState.activeModelId;
+    dialogueIsStreaming = voiceState.activeKey === streamingKey && Boolean(streamingModel);
+    dialogueRole = voiceMsg?.role || activeRoles[voiceState.activeModelId] || "";
+    dialogueRound = voiceMsg?.round || currentRound;
+    dialogueText = voiceMsg?.content || (dialogueIsStreaming ? streamingContent : "");
+    dialogueMsgIndex = voiceMsg ? voiceState.activeKey : null;
+  } else if (streamingModel) {
+    dialogueSpeakerId = streamingModel;
+    dialogueRole = activeRoles[streamingModel] || "";
+    dialogueRound = currentRound;
+    dialogueText = streamingContent;
+    dialogueIsStreaming = true;
+    dialogueIsThinking = !streamingContent;
+  } else if (focusedMessageIndex !== null && messages[focusedMessageIndex]) {
+    const focused = messages[focusedMessageIndex];
+    dialogueSpeakerId = focused.type === "moderator" ? "user" : focused.modelId;
+    dialogueRole = focused.role || "";
+    dialogueRound = focused.round || currentRound;
+    dialogueText = focused.content;
+    dialogueMsgIndex = focused.type === "moderator" ? null : focusedMessageIndex;
+  } else if (messages.length > 0) {
+    const latestIdx = messages.length - 1;
+    const latest = messages[latestIdx];
+    dialogueSpeakerId = latest.type === "moderator" ? "user" : latest.modelId;
+    dialogueRole = latest.role || "";
+    dialogueRound = latest.round || currentRound;
+    dialogueText = latest.content;
+    dialogueMsgIndex = latest.type === "moderator" ? null : latestIdx;
+  }
+
+  const stageActiveSpeakerId =
+    dialogueSpeakerId && dialogueSpeakerId !== "user" ? dialogueSpeakerId : null;
+  const stageIsSpeaking = Boolean(
+    stageActiveSpeakerId &&
+      ((voiceState.isSpeaking && voiceState.activeModelId === stageActiveSpeakerId) ||
+        (streamingModel === stageActiveSpeakerId && Boolean(streamingContent)))
+  );
+  const stageIsThinking = Boolean(
+    stageActiveSpeakerId && streamingModel === stageActiveSpeakerId && !streamingContent && !stageIsSpeaking
+  );
+
   const handleLogout = () => {
+    stopAll();
     logout();
     navigate('/login');
   };
 
   return (
-    <div className="h-screen bg-[#0a0a0a] flex flex-col font-['DM_Sans'] overflow-hidden">
+    <div className="h-screen bg-[#0a0a0c] flex flex-col font-['DM_Sans'] overflow-hidden">
       <HistorySidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      {/* Top bar */}
-      <div className="flex items-center justify-between px-5 py-3 border-b border-[#1a1a1a] flex-shrink-0">
-        <div className="flex items-center gap-4">
-          
-          {/* 2. Drop the reusable component here */}
-          <HamBurger 
-            isOpen={sidebarOpen} 
-            onClick={() => setSidebarOpen(!sidebarOpen)} 
+      {/* Top HUD Bar */}
+      <header className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-[#19191f] bg-[#0b0b0e] flex-shrink-0 gap-3">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+          <HamBurger
+            isOpen={sidebarOpen}
+            onClick={() => setSidebarOpen(!sidebarOpen)}
           />
 
-          <span
+          <button
+            type="button"
             onClick={() => navigate("/setup")}
-            className="font-['Syne'] text-base font-bold text-[#f0ece4] cursor-pointer"
+            className="font-['Syne'] text-base font-bold text-[#f0ece4] hover:text-white transition-colors flex-shrink-0"
           >
             Vivadh
+          </button>
+          <div className="h-4 w-px bg-[#24242b] hidden sm:block" />
+          <span className="text-xs text-[#888] max-w-[160px] sm:max-w-xs truncate hidden sm:inline">
+            {displayTopic}
           </span>
-          <div className="h-4 w-px bg-[#2a2a2a]" />
-          <span className="text-xs text-[#555] max-w-xs truncate">{displayTopic}</span>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-[#444]">
-            {phase === "ended" ? "Debate ended" : `Round ${currentRound} / ${activeRounds}`}
+
+        <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <span className="font-pixel text-[10px] text-[#bbb] bg-[#141418] border border-[#24242d] rounded-lg px-2 py-1">
+            {phase === "ended" ? "ENDED" : `R${currentRound}/${activeRounds}`}
           </span>
-          {phase !== "ended" && (
-            <div className={`w-1.5 h-1.5 rounded-full ${phase === "running" ? "bg-[#4ade80] animate-pulse" : "bg-[#555]"}`} />
-          )}
-            <button
-              onClick={handleLogout}
-              className="text-[11px] text-[#333] hover:text-[#666] transition-colors ml-2"
-            >
-              Logout
-            </button>
-        </div>
-      {(phase === "ended" || currentRound === activeRounds) && isScrolled && (
-        <button
-          onClick={() => {
-            if (feedRef.current) {
-              feedRef.current.scrollTo({ top: 0, behavior: 'smooth' });
-            }
-          }}
-          className="fixed bottom-32 left-1/2 -translate-x-1/2 z-50 group flex items-center justify-center w-[50px] h-[50px] hover:w-[130px] rounded-full bg-[#111] hover:bg-[#f0ece4] border border-[#2a2a2a] hover:border-[#f0ece4] shadow-lg shadow-black/50 transition-all duration-300 overflow-hidden cursor-pointer"
-        >
-          <svg
-            className="w-3 fill-[#888] group-hover:fill-[#0a0a0a] transition-all duration-300 group-hover:-translate-y-[300%]"
-            viewBox="0 0 384 512"
+
+          <button
+            type="button"
+            onClick={() => setShowTranscript((prev) => !prev)}
+            className={`font-pixel text-[10px] rounded-lg px-2.5 py-1 border transition-colors ${
+              showTranscript
+                ? "bg-[#f0ece4] text-[#0a0a0a] border-[#f0ece4]"
+                : "bg-[#141418] text-[#bbb] border-[#24242d] hover:border-[#3c3c48]"
+            }`}
           >
-            <path d="M214.6 41.4c-12.5-12.5-32.8-12.5-45.3 0l-160 160c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L160 141.2V448c0 17.7 14.3 32 32 32s32-14.3 32-32V141.2L329.4 246.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3l-160-160z" />
-          </svg>
-          
-          <span className="absolute text-[#0a0a0a] font-semibold text-[13px] opacity-0 translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 whitespace-nowrap">
-            Back to Top
-          </span>
-        </button>
-      )}
-      </div>
+            LOG ({messages.length})
+          </button>
 
-          
-      {/* Feed */}
-      <div 
-        ref={feedRef} 
-        onScroll={handleFeedScroll} 
-        className="flex-1 overflow-y-auto px-4 py-6 flex flex-col gap-4 pb-36"
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="text-[11px] text-[#777] hover:text-[#f0ece4] transition-colors ml-1"
+          >
+            Logout
+          </button>
+        </div>
+      </header>
+
+      {/* Main Arena + Scrollable Area */}
+      <main
+        ref={feedRef}
+        onScroll={handleFeedScroll}
+        className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 sm:py-6 flex flex-col gap-4 pb-36"
       >
-        {isLoading && messages.length === 0 && (
-          <div className="text-center text-xs text-[#333] mt-8">Loading...</div>
-        )}
-        {renderedRounds}
-        {streamingModel && (
-          <StreamingCard
-            modelId={streamingModel}
-            role={getActiveRoles()[streamingModel] || ""}
-            round={currentRound}
-            content={streamingContent}
-          />
-        )}
-        {phase === "ended" && (
-          <div className="flex flex-col items-center gap-4 py-8">
-            <div className="h-px w-full bg-[#1a1a1a]" />
-            <p className="text-xs text-[#333] tracking-widest uppercase">Debate concluded</p>
-
-            {/* Summary */}
-            {summary && (
-              <div className="w-full max-w-2xl bg-[#111] border border-[#2a2a2a] rounded-xl px-5 py-4">
-                <p className="text-[11px] text-[#444] tracking-widest uppercase mb-2">Summary</p>
-                <p className="text-sm text-[#888] leading-relaxed">{summary}</p>
-              </div>
-            )}
-
-            <button
-              onClick={() => navigate("/history")}
-              className="px-5 py-2.5 bg-transparent border border-[#2a2a2a] text-[#666] rounded-xl text-sm hover:border-[#444] hover:text-[#bbb] transition-all"
-            >
-              View history
-            </button>
+        {/* Mobile Topic Banner */}
+        {displayTopic && (
+          <div className="sm:hidden max-w-4xl mx-auto w-full px-1">
+            <p className="text-xs text-[#888] truncate">{displayTopic}</p>
           </div>
         )}
-        
-      </div>
 
-      {/* Fixed bottom bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-[#0a0a0a] border-t border-[#1a1a1a] px-4 py-3">
-        <div className="max-w-3xl mx-auto flex flex-col gap-2">
-          {streamError && (
-            <div className="flex items-center justify-between gap-3 text-xs text-red-400 bg-red-400/10 border border-red-400/20 rounded-xl px-3 py-2">
-              <span>{streamError}</span>
+        {isLoading && messages.length === 0 ? (
+          <div className="text-center text-xs text-[#777] mt-10">Entering debate arena...</div>
+        ) : (
+          <>
+            <DebateStage
+              roles={activeRoles}
+              activeSpeakerId={stageActiveSpeakerId}
+              isThinking={stageIsThinking}
+              isSpeaking={stageIsSpeaking}
+              mouthOpen={voiceState.mouthOpen}
+              reactions={reactions}
+              phase={phase}
+              onSelectSpeaker={handleSelectSpeaker}
+            />
+
+            <DialogueBox
+              speakerId={dialogueSpeakerId}
+              speakerRole={dialogueRole}
+              speakerRound={dialogueRound}
+              subtitleText={dialogueText}
+              isStreaming={dialogueIsStreaming}
+              isThinking={dialogueIsThinking}
+              phase={phase}
+              voiceState={voiceState}
+              onToggleAutoPlay={setAutoPlay}
+              onToggleMute={toggleMute}
+              onPauseResume={voiceState.isPaused ? resume : pause}
+              onSkip={skip}
+              onReplayCurrent={() =>
+                dialogueMsgIndex !== null &&
+                messages[dialogueMsgIndex] &&
+                handleReplayMessage(dialogueMsgIndex, messages[dialogueMsgIndex])
+              }
+              onVolumeChange={setVolume}
+              onUnlockAutoplay={unlockAutoplay}
+              canReplay={dialogueMsgIndex !== null}
+            />
+          </>
+        )}
+
+        {/* Summary Card on Debate Completion */}
+        {phase === "ended" && (
+          <section className="w-full max-w-4xl mx-auto rounded-2xl border border-[#272730] bg-[#111116] p-5 pixel-frame flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-pixel text-[11px] text-[#4ade80] uppercase">
+                Debate Concluded · Summary
+              </span>
               <button
                 type="button"
-                onClick={() => setStreamError("")}
-                className="text-red-300 hover:text-white transition-colors"
+                onClick={() => navigate("/history")}
+                className="text-xs text-[#bbb] border border-[#2a2a32] rounded-lg px-3 py-1.5 hover:border-[#444] hover:text-white transition-colors"
               >
-                Dismiss
+                View history
               </button>
             </div>
+            <p className="text-sm text-[#d4d0c8] leading-relaxed">
+              {summary || "Summary generated."}
+            </p>
+          </section>
+        )}
+
+        {/* Accessible Full Transcript */}
+        {showTranscript && (
+          <div className="mt-1 flex flex-col gap-3">
+            <div className="w-full max-w-4xl mx-auto flex items-center justify-between px-1">
+              <span className="font-pixel text-[10px] text-[#777] uppercase">
+                Full Transcript
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowTranscript(false)}
+                className="text-xs text-[#777] hover:text-[#ccc]"
+              >
+                Hide
+              </button>
+            </div>
+            <TranscriptPanel
+              messages={messages}
+              playingKey={voiceState.activeKey}
+              isSpeaking={voiceState.isSpeaking}
+              onReplayMessage={handleReplayMessage}
+              onStopVoice={stopAll}
+            />
+          </div>
+        )}
+
+        {(phase === "ended" || showTranscript) && isScrolled && (
+          <button
+            type="button"
+            onClick={() => feedRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="fixed bottom-28 right-5 z-40 px-3 py-2 rounded-xl bg-[#141418] hover:bg-[#f0ece4] text-[#bbb] hover:text-[#0a0a0a] border border-[#2a2a32] font-pixel text-[10px] shadow-lg transition-colors"
+          >
+            ↑ TOP
+          </button>
+        )}
+      </main>
+
+      {/* Fixed Bottom Moderator Command Bar */}
+      <footer className="fixed bottom-0 left-0 right-0 bg-[#0a0a0c]/95 backdrop-blur-sm border-t border-[#19191f] px-4 py-3 z-30">
+        <div className="max-w-4xl mx-auto flex flex-col gap-2">
+          {streamError && (
+            <div className="flex items-center justify-between gap-3 text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2">
+              <span className="truncate">{streamError}</span>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {failedAction && (
+                  <button
+                    type="button"
+                    onClick={handleRetryFailed}
+                    className="font-pixel text-[10px] px-2.5 py-1 rounded-lg bg-[#f0ece4] text-[#0a0a0a] hover:bg-white"
+                  >
+                    RETRY
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStreamError("");
+                    setFailedAction(null);
+                  }}
+                  className="text-red-300 hover:text-white transition-colors"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
           )}
+
           {(phase === "moderating" || phase === "waiting") && (
-            <div className="flex gap-3 items-end">
-              <div className="flex-1 bg-[#111] border border-[#2a2a2a] rounded-xl px-4 py-3 flex items-end gap-2 focus-within:border-[#444] transition-colors">
+            <div className="flex gap-2.5 items-end">
+              <div className="flex-1 bg-[#111116] border border-[#26262f] rounded-xl px-4 py-2.5 flex items-end gap-2 focus-within:border-[#444] transition-colors">
                 <textarea
                   ref={inputRef}
                   rows={1}
@@ -660,52 +767,62 @@ const handleNextRound = async () => {
                     e.target.style.height = Math.min(e.target.scrollHeight, 100) + "px";
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleModeratorSubmit(); }
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleModeratorSubmit();
+                    }
                   }}
                   placeholder={
                     phase === "waiting"
-                      ? "Models responded — click Next Round to continue..."
-                      : "Add your take, models will respond before next round..."
+                      ? "Participants responded — click Next Round to continue..."
+                      : "Interject as Moderator, participants will respond..."
                   }
                   disabled={phase !== "moderating"}
-                  className="flex-1 bg-transparent text-sm text-[#f0ece4] placeholder-[#333] outline-none resize-none leading-relaxed disabled:cursor-not-allowed"
+                  className="flex-1 bg-transparent text-sm text-[#f0ece4] placeholder-[#555] outline-none resize-none leading-relaxed disabled:cursor-not-allowed"
                   style={{ maxHeight: "100px", overflow: "hidden" }}
                 />
               </div>
               {phase === "moderating" && (
                 <button
+                  type="button"
                   onClick={handleModeratorSubmit}
                   disabled={!moderatorInput.trim()}
-                  className="px-4 py-3 bg-[#111] border border-[#2a2a2a] text-[#888] rounded-xl text-sm font-medium transition-all disabled:opacity-20 disabled:cursor-not-allowed hover:border-[#444] hover:text-[#f0ece4] active:scale-95"
+                  className="px-4 py-2.5 bg-[#15151a] border border-[#2b2b34] text-[#bbb] rounded-xl text-sm font-medium transition-all disabled:opacity-30 disabled:cursor-not-allowed hover:border-[#444] hover:text-[#f0ece4] active:scale-95"
                 >
                   Send
                 </button>
               )}
               <button
+                type="button"
                 onClick={handleNextRound}
-                className="px-4 py-3 bg-[#f0ece4] text-[#0a0a0a] rounded-xl text-sm font-medium transition-all hover:bg-white active:scale-95"
+                className="px-4 py-2.5 bg-[#f0ece4] text-[#0a0a0a] rounded-xl text-sm font-medium transition-all hover:bg-white active:scale-95 flex-shrink-0"
               >
                 Next Round →
               </button>
             </div>
           )}
+
           {phase === "running" && (
-            <p className="text-center text-[10px] text-[#333] tracking-wide py-1">Models are debating...</p>
+            <p className="text-center font-pixel text-[10px] text-[#666] py-1">
+              {streamingModel && MODEL_META[streamingModel]
+                ? `${MODEL_META[streamingModel].character.toUpperCase()} IS SPEAKING...`
+                : "PARTICIPANTS ARE DEBATING..."}
+            </p>
           )}
           {phase === "moderating" && (
-            <p className="text-center text-[10px] text-[#333] tracking-wide">
-              {currentRound === getActiveRounds()
-                ? "Final round complete — next round will end the debate"
-                : `Round ${currentRound} complete — add your take or go to next round`}
+            <p className="text-center text-[11px] text-[#666]">
+              {currentRound === activeRounds
+                ? "Final round complete — click Next Round to conclude"
+                : `Round ${currentRound} complete — interject or advance to Round ${currentRound + 1}`}
             </p>
           )}
           {phase === "waiting" && (
-            <p className="text-center text-[10px] text-[#333] tracking-wide">
-              Models responded — click Next Round when ready
+            <p className="text-center text-[11px] text-[#666]">
+              Participants responded to moderator — click Next Round when ready
             </p>
           )}
         </div>
-      </div>
+      </footer>
 
       <style>{`
         @keyframes fadeUp {
